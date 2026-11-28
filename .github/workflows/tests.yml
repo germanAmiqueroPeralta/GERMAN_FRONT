@@ -18,14 +18,31 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - name: Instalar exactamente lo del lockfile
         run: bun install --frozen-lockfile
-      - name: Ejecutar pruebas de reglas de negocio
-        run: bun test --reporter=junit --reporter-outfile=reporte-pruebas.xml
-      - name: Guardar reporte de pruebas
+      - name: Ejecutar pruebas de reglas de negocio (con cobertura)
+        run: |
+          set -o pipefail
+          bun test --coverage --reporter=junit --reporter-outfile=reporte-pruebas.xml 2>&1 | tee salida-pruebas.txt
+      - name: Resumen de cobertura
+        if: always()
+        run: |
+          {
+            echo "## Cobertura de pruebas (frontend)"
+            echo
+            echo "Archivos de logica de negocio que cargan las pruebas (lib/). Los componentes de React no tienen pruebas unitarias."
+            echo
+            echo '```'
+            grep -E "^\s*(File|All files|lib|-)" salida-pruebas.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Guardar reportes de pruebas y cobertura
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reporte-pruebas-frontend
-          path: reporte-pruebas.xml
+          path: |
+            reporte-pruebas.xml
+            salida-pruebas.txt
+            coverage/lcov.info
           retention-days: 30
       - name: Lint
         run: bun run lint
