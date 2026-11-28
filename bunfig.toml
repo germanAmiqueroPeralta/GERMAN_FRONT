@@ -2,3 +2,9 @@
 # No instalar versiones publicadas hace menos de 3 dias: los paquetes maliciosos
 # (cuentas robadas, typosquatting) suelen detectarse y retirarse antes de eso.
 minimumReleaseAge = 259200
+
+[test]
+# Reporte de cobertura: `bun test --coverage` (texto en consola + lcov en coverage/lcov.info)
+coverageReporter = ["text", "lcov"]
+coverageDir = "coverage"
+coverageSkipTestFiles = true
