@@ -1,6 +1,6 @@
 "use client";
 
-import { Database, Eye, Link2, Pencil, Search, Unlink } from "lucide-react";
+import { Database, Eye, Link2, Pencil, Search, Sparkles, Unlink, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
 import { linkHisChild, loadGuardianHis, lookupHisChild, unlinkHisChild, updateHisLink } from "@/lib/actions/admin/his";
@@ -10,6 +10,7 @@ import {
   childName,
   type Guardian,
   type HisLookup,
+  type HisSuggestedChild,
   type PortalChild,
 } from "@/lib/api/types";
 import { buttonClass, inputClass, secondaryButtonClass } from "@/lib/dashboard/cred";
@@ -21,12 +22,14 @@ import { FollowupModal, followup } from "@/components/dashboard/admin/tracking-v
 import { ControlDetailModal } from "@/components/dashboard/guardian/portal-views";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
+import { DateField } from "@/components/ui/date-field";
 
 /**
- * Hijos del padre que están en HIS-MINSA (SQL Server). HIS no guarda padres ni nombres:
- * aquí el admin o el coordinador vincula al niño por su DNI/CNV + fecha de nacimiento (y el
- * nombre del carnet, opcional). El vínculo vive en Postgres y se puede editar o quitar; HIS-MINSA
- * es solo lectura: sus atenciones se leen en vivo y nunca se modifican.
+ * Hijos del padre que están en HIS-MINSA (SQL Server). El admin o el coordinador vincula al niño
+ * por su DNI/CNV + fecha de nacimiento. Si la BD del HIS trae padres (MAESTRO_APODERADO /
+ * PACIENTE_APODERADO, p. ej. BDHIS_PRUEBA), se sugieren los hijos que HIS asocia al DNI del padre
+ * y se muestran los nombres de HIS; el HIS-MINSA real no los trae y todo funciona igual sin ellos.
+ * El vínculo vive en Postgres y se puede editar o quitar; HIS-MINSA es solo lectura.
  */
 export function GuardianHisSection({ guardian }: { guardian: Guardian }) {
   const { data, loading, error, reload } = useBackendQuery(`his-${guardian.id}`, () => loadGuardianHis(guardian.id));
@@ -48,6 +51,25 @@ export function GuardianHisSection({ guardian }: { guardian: Guardian }) {
   );
   const viewing = data?.his.children.find((c) => c.id === viewId);
   const kids = data?.his.children ?? [];
+  const suggestions = data?.his.suggestions ?? [];
+
+  async function linkSuggested(list: HisSuggestedChild[]) {
+    let linked = 0;
+    for (const child of list) {
+      const ok = await run(
+        linkHisChild({
+          guardian_id: guardian.id,
+          document_number: child.document_number,
+          birth_date: child.birth_date,
+          relationship: child.relationship,
+          child_name: null,
+        }),
+        list.length === 1 ? "Niño vinculado" : undefined,
+      );
+      if (ok) linked += 1;
+    }
+    if (linked) reload();
+  }
 
   return (
     <section className="mt-8">
@@ -64,6 +86,45 @@ export function GuardianHisSection({ guardian }: { guardian: Guardian }) {
           Vincular niño de HIS-MINSA
         </button>
       </div>
+
+      {suggestions.length > 0 && (
+        <div className="mb-4 grid gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <Sparkles className="size-4 text-primary" />
+              HIS-MINSA registra a {guardian.full_name} como responsable de {suggestions.length}{" "}
+              {suggestions.length === 1 ? "niño que aún no está vinculado" : "niños que aún no están vinculados"}
+            </p>
+            {suggestions.length > 1 && (
+              <button className={secondaryButtonClass} onClick={() => linkSuggested(suggestions)}>
+                <Link2 className="size-4" />
+                Vincular todos
+              </button>
+            )}
+          </div>
+          <ul className="grid gap-2">
+            {suggestions.map((child) => (
+              <li
+                key={child.document_number}
+                className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-background p-3 text-sm sm:flex-row sm:items-center"
+              >
+                <span>
+                  <span className="block font-medium">
+                    {[child.first_names, child.last_names].filter(Boolean).join(" ") || `${child.document_type} ${child.document_number}`}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {child.document_type} {child.document_number} · {formatAge(ageDays(child.birth_date))} · {child.relationship} según HIS
+                  </span>
+                </span>
+                <button className={secondaryButtonClass} onClick={() => linkSuggested([child])}>
+                  <Link2 className="size-4" />
+                  Vincular
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
         <Table head={["Niño", "Edad", "Establecimiento (HIS)", "Cumplimiento", "Parentesco", ""]} minWidth={900}>
@@ -180,6 +241,12 @@ export function GuardianHisSection({ guardian }: { guardian: Guardian }) {
   );
 }
 
+/** Nombre del niño tal como viene de HIS (null si HIS no lo tiene y se muestra el documento). */
+function hisName(child: PortalChild): string | null {
+  if (!child.first_names || child.first_names.startsWith(`${child.document_type} `)) return null;
+  return childName(child).trim();
+}
+
 function IconButton({
   label,
   danger = false,
@@ -236,6 +303,9 @@ function LinkHisChildModal({ guardian, onClose, onSaved }: { guardian: Guardian;
   }
 
   const alreadyHere = found?.links.some((l) => l.guardian_id === guardian.id);
+  // Si HIS registra a este padre como responsable del niño, se propone ese parentesco.
+  const hisMatch = found?.his_guardians.find((g) => g.document_number === guardian.dni);
+  const foundName = found ? hisName(found.child) : null;
 
   return (
     <Modal title="Vincular niño de HIS-MINSA" subtitle={`Hijo de ${guardian.full_name}`} onClose={onClose}>
@@ -267,7 +337,8 @@ function LinkHisChildModal({ guardian, onClose, onSaved }: { guardian: Guardian;
 
         {found && (
           <div className="grid gap-1 rounded-lg border border-border bg-muted/30 p-3 text-sm">
-            <span className="font-semibold">
+            {hisName(found.child) && <span className="font-semibold">{hisName(found.child)}</span>}
+            <span className={hisName(found.child) ? "text-muted-foreground" : "font-semibold"}>
               {found.child.document_type} {found.child.dni} · {found.child.gender === "F" ? "Niña" : found.child.gender === "M" ? "Niño" : "Sexo no registrado"}
             </span>
             <span className="text-muted-foreground">
@@ -278,6 +349,20 @@ function LinkHisChildModal({ guardian, onClose, onSaved }: { guardian: Guardian;
               {found.attentions.length} atenciones en HIS · {found.controls.length} prestaciones cumplidas ·{" "}
               {birthConditionLabels[found.child.birth_condition]}
             </span>
+            {found.his_guardians.length > 0 && (
+              <div className="mt-2 grid gap-1 border-t border-border pt-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <Users className="size-3.5" />
+                  Responsables según HIS
+                </span>
+                {found.his_guardians.map((g) => (
+                  <span key={g.document_number} className={g.document_number === guardian.dni ? "font-medium text-primary" : ""}>
+                    {g.relationship}: {g.full_name} · DNI {g.document_number}
+                    {g.document_number === guardian.dni ? " (este padre)" : ""}
+                  </span>
+                ))}
+              </div>
+            )}
             {found.links.length > 0 && (
               <span className="text-xs text-muted-foreground">Ya vinculado a {found.links.length} padre(s){alreadyHere ? ", incluido este" : ""}.</span>
             )}
@@ -287,19 +372,12 @@ function LinkHisChildModal({ guardian, onClose, onSaved }: { guardian: Guardian;
         {found && !alreadyHere && (
           <form onSubmit={submitWith(submit)} className="grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField
-                label="Fecha de nacimiento"
-                name="birth_date"
-                type="date"
-                required
-                max={todayISO()}
-                hint="La del carnet; se compara con HIS"
-              />
+              <DateField label="Fecha de nacimiento" name="birth_date" required max={todayISO()} hint="La del carnet; se compara con HIS" />
               <SelectField
                 label="Parentesco"
                 name="relationship"
                 required
-                defaultValue="Madre"
+                defaultValue={hisMatch?.relationship ?? "Madre"}
                 options={RELATIONSHIPS.map((r) => ({ value: r, label: r }))}
               />
             </div>
@@ -307,8 +385,8 @@ function LinkHisChildModal({ guardian, onClose, onSaved }: { guardian: Guardian;
               label="Nombre del niño"
               name="child_name"
               maxLength={150}
-              placeholder="Opcional: HIS no guarda nombres"
-              hint="Puedes cambiarlo después"
+              placeholder={foundName ?? "Opcional: como figura en su carnet"}
+              hint={foundName ? "Déjalo vacío para usar el nombre de HIS" : "Puedes cambiarlo después"}
             />
             <button className={buttonClass} type="submit" disabled={pending}>
               <Link2 className="size-4" />
@@ -324,7 +402,7 @@ function LinkHisChildModal({ guardian, onClose, onSaved }: { guardian: Guardian;
 function RenameModal({ child, onClose, onSave }: { child: PortalChild; onClose: () => void; onSave: (name: string | null) => Promise<boolean> }) {
   const [pending, setPending] = useState(false);
   return (
-    <Modal title="Nombre del niño" subtitle={`${child.document_type} ${child.dni} · HIS-MINSA no guarda nombres`} onClose={onClose}>
+    <Modal title="Nombre del niño" subtitle={`${child.document_type} ${child.dni} · se muestra en SICNA, no cambia HIS`} onClose={onClose}>
       <form
         onSubmit={submitWith(async (form) => {
           setPending(true);

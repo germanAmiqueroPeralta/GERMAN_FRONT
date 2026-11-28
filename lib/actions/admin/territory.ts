@@ -30,3 +30,8 @@ export async function saveFacility(input: { name: string; region_id: string }, f
 export async function deleteFacility(facilityId: string) {
   return backend<null>(`/health-facilities/${id(facilityId)}`, { method: "DELETE" });
 }
+
+/** Crea y actualiza micro redes y establecimientos según el catálogo de HIS-MINSA (redes configuradas en el backend). */
+export async function syncHisTerritory() {
+  return backend<{ regions_created: number; facilities_created: number }>("/his/territory/sync", { method: "POST" });
+}

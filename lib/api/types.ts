@@ -39,6 +39,8 @@ export type Region = {
   name: string;
   health_network: string | null;
   active: boolean;
+  /** Código de la micro red en HIS-MINSA si se sincroniza con HIS. */
+  his_code?: string | null;
 };
 
 export type HealthFacility = {
@@ -46,6 +48,9 @@ export type HealthFacility = {
   name: string;
   region_id: string;
   active: boolean;
+  /** Id_Establecimiento y código único (RENIPRESS) en HIS-MINSA si se sincroniza con HIS. */
+  his_id?: number | null;
+  renipress?: string | null;
 };
 
 export type Guardian = {
@@ -253,15 +258,21 @@ export type ManyDevicesAlert = AlertBase & {
 /** Muchas contraseñas incorrectas (o un bloqueo) contra una cuenta en la última hora. */
 export type BruteForceAccountAlert = AlertBase & {
   kind: "brute_force_account";
+  /**
+   * Las alertas creadas por versiones anteriores del backend traen otro formato (`ip` en vez de
+   * `ips`, `lockout_minutes` en vez de `window_minutes`, sin `full_name`): por eso son opcionales.
+   */
   detail: {
     total: number;
-    locks: number;
+    locks?: number;
     username: string;
-    full_name: string;
-    user_blocked: boolean;
-    ips: string[];
-    window_minutes: number;
-    last_attempt_at: string;
+    full_name?: string;
+    user_blocked?: boolean;
+    ips?: string[];
+    ip?: string;
+    window_minutes?: number;
+    lockout_minutes?: number;
+    last_attempt_at?: string;
   };
 };
 
@@ -356,7 +367,9 @@ export type ClaimStatus = "pending" | "in_review" | "resolved" | "rejected";
 
 export type Claim = {
   id: string;
+  /** UUID del niño de SICNA, o "his-<DNI/CNV>" si el niño es de HIS-MINSA. */
   child_id: string;
+  his_document?: string | null;
   requester_user_id: string;
   requester_dni: string;
   child_dni: string | null;
@@ -453,6 +466,8 @@ export type GuardianHisChild = {
   verified: boolean;
   verified_by: string | null;
   verified_at: string | null;
+  /** Nombre del niño según HIS (solo en la lista general de vínculos; null si HIS no lo tiene). */
+  his_name?: string | null;
 };
 
 /** Una fila de NOMINAL_TRAMA_NUEVO tal cual, para mostrar el detalle crudo. */
@@ -472,15 +487,42 @@ export type HisAttention = {
 };
 
 /** POST /his/children/lookup {document_number}: el niño, sus atenciones traducidas a prestaciones y con quién está vinculado. */
+/**
+ * Madre, padre o apoderado de un niño según HIS (tablas MAESTRO_APODERADO / PACIENTE_APODERADO).
+ * El HIS-MINSA real no las tiene: entonces las listas llegan vacías.
+ */
+export type HisGuardian = {
+  document_number: string;
+  full_name: string;
+  /** Ya traducido a las opciones de RELATIONSHIPS. */
+  relationship: string;
+  /** Tal como está en HIS (MADRE, PADRE, ABUELA...). */
+  his_relationship: string;
+  phone: string | null;
+  responsible: boolean;
+};
+
+/** Hijo que HIS asocia al DNI de un padre y que aún no está vinculado: se sugiere al admin. */
+export type HisSuggestedChild = {
+  document_number: string;
+  document_type: string;
+  birth_date: string;
+  first_names: string | null;
+  last_names: string | null;
+  relationship: string;
+  his_relationship: string;
+};
+
 export type HisLookup = {
   child: PortalChild;
   controls: PortalControl[];
   attentions: HisAttention[];
   links: GuardianHisChild[];
+  his_guardians: HisGuardian[];
 };
 
-/** GET /his/guardians/{id}: los hijos HIS de un padre con sus controles. */
-export type GuardianHisFollowup = { children: PortalChild[]; controls: PortalControl[] };
+/** GET /his/guardians/{id}: los hijos HIS de un padre con sus controles, y los que HIS sugiere vincular. */
+export type GuardianHisFollowup = { children: PortalChild[]; controls: PortalControl[]; suggestions: HisSuggestedChild[] };
 
 export type GuardianRelationship = "Madre" | "Padre" | "Apoderado";
 
@@ -488,11 +530,12 @@ export type GuardianRelationship = "Madre" | "Padre" | "Apoderado";
 /**
  * Respuesta al vincular un hijo desde el registro o el portal: queda pendiente y NO trae datos
  * del niño (nombre, fecha) hasta que el establecimiento verifique al padre (OWASP A06).
+ * "verified": HIS registra al DNI del padre como madre/padre/apoderado del niño y se aprobó solo.
  */
 export type LinkedChild = {
-  status: "pending";
+  status: "pending" | "verified";
   identifier: string;
-  relationship: GuardianRelationship;
+  relationship: string;
   message: string;
 };
 
@@ -511,3 +554,101 @@ export type PortalClaims = { claims: Claim[]; evidences: ClaimEvidence[] };
 
 export const MAX_EVIDENCES = 5;
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
+
+/* ───────────── Todos los niños de HIS-MINSA, estadísticas y panel (cobertura calculada en el backend) ───────────── */
+
+export type HisCoverageLevel = "ok" | "late" | "critical" | "pending";
+
+/** Una fila de la lista de niños de HIS: datos de HIS en vivo + su cobertura del último cálculo. */
+export type HisChildRow = {
+  document_number: string;
+  document_type: string;
+  first_names: string | null;
+  last_names: string | null;
+  birth_date: string | null;
+  gender: "M" | "F" | null;
+  facility_id: number | null;
+  facility_name: string | null;
+  micro_red: string | null;
+  /** null si el niño aún no entra en un cálculo de cobertura. */
+  coverage: {
+    birth_condition: BirthCondition;
+    attentions: number;
+    last_attention: string | null;
+    due: number;
+    done: number;
+    overdue: number;
+    value: number;
+    level: HisCoverageLevel;
+  } | null;
+  his_guardians: { full_name: string; relationship: string; document_number: string }[];
+  linked: { guardian_id: string; full_name: string; relationship: string; verified: boolean }[];
+};
+
+export type HisChildPage = { children: HisChildRow[]; total: number; page: number; size: number; order: "name" | "coverage" };
+
+export type HisChildFilters = {
+  q?: string;
+  micro_red?: string;
+  facility_id?: string;
+  age?: string;
+  level?: string;
+  condition?: string;
+};
+
+export type HisFacility = { id: number; name: string | null; micro_red: string | null; children: number };
+
+export type HisCoverageRun = {
+  id: number;
+  source: string;
+  started_at: string;
+  finished_at: string | null;
+  status: "running" | "ok" | "error";
+  children: number;
+  attentions: number;
+  error: string | null;
+};
+
+export type HisCoverageStatus = { last: HisCoverageRun | null; last_ok: HisCoverageRun | null; interval_hours: number };
+
+export type HisTally = { children: number; due: number; done: number; overdue: number; ok: number };
+export type HisGroupTally = HisTally & { late?: number; critical?: number; pending?: number };
+
+export type HisStats = {
+  overall: HisTally & { late: number; critical: number; pending: number };
+  regions: (HisGroupTally & { id: string })[];
+  facilities: (HisGroupTally & { id: number; name: string | null; micro_red: string | null })[];
+  packages: (HisTally & { id: string })[];
+  services: (Omit<HisTally, "ok"> & { id: string })[];
+  status: HisCoverageStatus;
+};
+
+export type HisSummary = {
+  children: number;
+  newborns: number;
+  at_risk: number;
+  due: number;
+  done: number;
+  overdue: number;
+  ok: number;
+  critical: number;
+  status: HisCoverageStatus;
+  /** { "2026": [ene, feb, ...] } en vivo desde HIS. */
+  attentions_by_month: Record<string, number[]>;
+  his_error: string | null;
+};
+
+/** Un padre, madre o apoderado de HIS (MAESTRO_APODERADO) con sus hijos y su estado en SICNA. */
+export type HisGuardianRow = {
+  document_number: string;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  /** account: entra al portal · registered: está en SICNA sin usuario · unregistered: solo en HIS. */
+  status: "account" | "registered" | "unregistered";
+  guardian_id: string | null;
+  children: { document_number: string; document_type: string; name: string | null; birth_date: string | null; relationship: string }[];
+};
+
+/** `available: false`: la BD del HIS no tiene tablas de padres (el HIS-MINSA real). */
+export type HisGuardianPage = { available: boolean; guardians: HisGuardianRow[]; total: number; page: number; size: number };

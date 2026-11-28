@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { HeartPulse, LogIn } from "lucide-react";
 import { loginAction, mfaLoginAction } from "@/lib/actions/auth";
@@ -9,7 +10,8 @@ import { TextField } from "@/components/dashboard/forms";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { buttonClass } from "@/lib/dashboard/cred";
 
-export function LoginForm() {
+/** `registration`: si el registro público está activo, se ofrece crear la cuenta en /registro. */
+export function LoginForm({ registration = false }: { registration?: boolean }) {
   const router = useRouter();
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
@@ -86,7 +88,14 @@ export function LoginForm() {
           </p>
         )}
         <p className="mt-6 text-center text-sm text-muted-foreground">
-          ¿Eres madre, padre o apoderado y no tienes cuenta? Pídela en tu establecimiento de salud.
+          ¿Eres madre, padre o apoderado y no tienes cuenta?{" "}
+          {registration ? (
+            <Link href="/registro" className="font-semibold text-primary hover:underline">
+              Crea tu cuenta
+            </Link>
+          ) : (
+            "Pídela en tu establecimiento de salud."
+          )}
         </p>
       </div>
     </section>

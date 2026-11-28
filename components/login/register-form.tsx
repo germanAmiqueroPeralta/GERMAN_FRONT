@@ -8,9 +8,10 @@ import { registerAction } from "@/lib/actions/auth";
 import type { GuardianRelationship, LinkedChild } from "@/lib/api/types";
 import { PasswordField } from "@/components/ui/field";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
-import { TextField, labelClass } from "@/components/dashboard/forms";
+import { TextField, labelClass, submitWith } from "@/components/dashboard/forms";
 import { buttonClass, inputClass, secondaryButtonClass } from "@/lib/dashboard/cred";
 import { todayISO } from "@/lib/sisnat/dates";
+import { DateField } from "@/components/ui/date-field";
 
 const relationships: GuardianRelationship[] = ["Madre", "Padre", "Apoderado"];
 
@@ -85,7 +86,8 @@ export function RegisterForm() {
               registrado en SICNA o en HIS-MINSA.
             </p>
 
-            <form action={doRegister} className="mt-6 grid gap-5">
+            {/* onSubmit (no action): con action, React 19 vacía el formulario tras enviarlo aunque falle. */}
+            <form onSubmit={submitWith(doRegister)} className="mt-6 grid gap-5">
               <fieldset className="grid gap-4">
                 <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tus datos</legend>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -130,7 +132,7 @@ export function RegisterForm() {
                     minLength={3}
                     placeholder="Del niño o niña"
                   />
-                  <TextField label="Fecha de nacimiento" name="child_birth_date" type="date" required max={todayISO()} />
+                  <DateField label="Fecha de nacimiento" name="child_birth_date" required max={todayISO()} />
                 </div>
                 <p className="text-xs text-muted-foreground">Podrás vincular a tus otros hijos desde el portal.</p>
               </fieldset>
@@ -170,6 +172,7 @@ export function RegisterForm() {
 
 function RegisterDone({ done, onEnter }: { done: Done; onEnter: () => void }) {
   const { child } = done;
+  const verified = child?.status === "verified";
   return (
     <div className="grid gap-5">
       <div className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -178,13 +181,18 @@ function RegisterDone({ done, onEnter }: { done: Done; onEnter: () => void }) {
       <div>
         <h2 className="text-3xl font-bold tracking-tight">Cuenta creada</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Tu usuario es tu DNI. Podrás ver los controles y vacunas de tu hijo cuando tu establecimiento de salud
-          confirme que eres su padre o apoderado.
+          {verified
+            ? "Tu usuario es tu DNI. HIS-MINSA confirma que eres su padre, madre o apoderado: ya puedes ver sus controles y vacunas."
+            : "Tu usuario es tu DNI. Podrás ver los controles y vacunas de tu hijo cuando tu establecimiento de salud confirme que eres su padre o apoderado."}
         </p>
       </div>
 
       {child && (
-        <div className="grid gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+        <div
+          className={`grid gap-2 rounded-xl border p-4 text-sm ${
+            verified ? "border-emerald-500/30 bg-emerald-500/10" : "border-amber-500/30 bg-amber-500/10"
+          }`}
+        >
           <span className="flex items-center gap-2 font-semibold">
             <Baby className="size-4 text-primary" />
             Documento {child.identifier} · {child.relationship}

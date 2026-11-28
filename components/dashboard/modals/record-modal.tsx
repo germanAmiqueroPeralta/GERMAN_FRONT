@@ -10,6 +10,7 @@ import { todayISO } from "@/lib/sisnat/dates";
 import type { ItemFicha } from "@/lib/sisnat/logic";
 import type { Nino } from "@/lib/sisnat/types";
 import { submitWith } from "@/components/dashboard/forms";
+import { DateField } from "@/components/ui/date-field";
 
 /** Registrar o modificar el cumplimiento de una prestación (solo admin / personal de salud). */
 export function RecordModal({ nino, item, onClose }: { nino: Nino; item: ItemFicha; onClose: () => void }) {
@@ -37,18 +38,14 @@ export function RecordModal({ nino, item, onClose }: { nino: Nino; item: ItemFic
       onClose={onClose}
     >
       <form onSubmit={submitWith(submit)} className="grid grid-cols-1 gap-4">
-        <label className="grid gap-1.5 text-sm font-medium">
-          Fecha de atención
-          <input
-            type="date"
-            name="fecha"
-            required
-            className={inputClass}
-            min={nino.fechaNacimiento}
-            max={todayISO()}
-            defaultValue={item.registro?.fechaAtencion ?? todayISO()}
-          />
-        </label>
+        <DateField
+          label="Fecha de atención"
+          name="fecha"
+          required
+          min={nino.fechaNacimiento}
+          max={todayISO()}
+          defaultValue={item.registro?.fechaAtencion ?? todayISO()}
+        />
         <label className="grid gap-1.5 text-sm font-medium">
           Establecimiento
           <select

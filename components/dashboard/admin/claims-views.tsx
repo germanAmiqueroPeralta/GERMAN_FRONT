@@ -33,6 +33,7 @@ import { LoadState, Pagination, SearchField, SelectField, matches, optional, req
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
+import { DateField } from "@/components/ui/date-field";
 
 const statusTone: Record<ClaimStatus, Tone> = {
   pending: "warn",
@@ -254,7 +255,7 @@ function ClaimFormModal({
             defaultValue={child?.health_facility_id}
             options={facilities.map((f) => ({ value: f.id, label: f.name }))}
           />
-          <TextField label="Fecha de atención" name="attention_date" type="date" max={todayISO()} />
+          <DateField label="Fecha de atención" name="attention_date" max={todayISO()} />
         </div>
         <label className={labelClass}>
           <span>

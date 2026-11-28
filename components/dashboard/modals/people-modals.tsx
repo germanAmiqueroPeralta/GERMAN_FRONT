@@ -10,6 +10,7 @@ import { ESTABLECIMIENTOS } from "@/lib/sisnat/catalog";
 import { todayISO } from "@/lib/sisnat/dates";
 import { ninosEnAlcance, padresDe } from "@/lib/sisnat/logic";
 import type { Nino, Padre } from "@/lib/sisnat/types";
+import { DateField } from "@/components/ui/date-field";
 
 const text = (v: FormDataEntryValue | null) => String(v ?? "").trim();
 
@@ -58,7 +59,7 @@ export function ChildFormModal({ nino, onClose, onSaved }: { nino?: Nino; onClos
               <option value="M">Niño</option>
             </select>
           </label>
-          <TextField label="Fecha de nacimiento" name="fechaNacimiento" type="date" required max={todayISO()} defaultValue={nino?.fechaNacimiento} />
+          <DateField label="Fecha de nacimiento" name="fechaNacimiento" required max={todayISO()} defaultValue={nino?.fechaNacimiento} />
           <TextField label="DNI" name="dni" inputMode="numeric" maxLength={8} defaultValue={nino?.dni} placeholder="Opcional" />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

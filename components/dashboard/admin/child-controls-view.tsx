@@ -24,6 +24,7 @@ import { usePeople } from "@/components/dashboard/admin/guardian-views";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
+import { DateField } from "@/components/ui/date-field";
 
 /* ───────────── Elegir niño ───────────── */
 
@@ -361,20 +362,18 @@ export function ControlFormModal({
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {completed && (
-            <TextField
+            <DateField
               label="Fecha de atención"
               name="completed_date"
-              type="date"
               required
               min={child.birth_date}
               max={todayISO()}
               defaultValue={control?.completed_date ?? todayISO()}
             />
           )}
-          <TextField
+          <DateField
             label="Fecha de cita"
             name="scheduled_date"
-            type="date"
             min={child.birth_date}
             defaultValue={control?.scheduled_date}
             hint={completed ? "Opcional." : "Cuándo le toca volver."}

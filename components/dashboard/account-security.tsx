@@ -1,6 +1,7 @@
 "use client";
 
 import { KeyRound, LogOut, MonitorSmartphone, ShieldCheck } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
 import {
@@ -95,7 +96,7 @@ export function MfaModal({ onClose, forced = false }: { onClose: () => void; for
             {status.data.required ? (
               <p className="text-muted-foreground">Tu rol exige la verificación en dos pasos, así que no se puede desactivar.</p>
             ) : (
-              <form onSubmit={disable} className="grid gap-3">
+              <form key="mfa-disable" onSubmit={disable} className="grid gap-3">
                 <TextField label="Contraseña" name="password" type="password" required autoComplete="current-password" />
                 <TextField label="Código actual" name="code" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={20} />
                 <button className={secondaryButtonClass} disabled={pending}>
@@ -105,16 +106,26 @@ export function MfaModal({ onClose, forced = false }: { onClose: () => void; for
             )}
           </div>
         ) : setup ? (
-          <form onSubmit={confirm} className="grid gap-4 text-sm">
+          <form key="mfa-confirm" onSubmit={confirm} className="grid gap-4 text-sm">
             <ol className="grid list-decimal gap-2 pl-5">
-              <li>Abre tu app autenticadora y elige «Ingresar una clave de configuración».</li>
               <li>
-                Escribe esta clave (tipo «basada en tiempo»):{" "}
-                <code className="rounded bg-muted px-1.5 py-0.5 text-base font-bold tracking-wider">{grouped(setup.secret)}</code>
-                <br />
-                <span className="text-xs text-muted-foreground">
-                  Desde el celular también puedes <a className="underline" href={setup.otpauth_uri}>abrirla directamente en la app</a>.
+                Abre tu app autenticadora (Google Authenticator, Microsoft Authenticator...), toca <b>+</b> y elige{" "}
+                <b>«Escanear un código QR»</b>. Apunta la cámara a este código:
+                {/* El QR se dibuja en el navegador: la clave no sale a ningún servicio externo. */}
+                <span className="mt-3 flex justify-center">
+                  <span className="rounded-xl bg-white p-3 shadow-sm">
+                    <QRCodeSVG value={setup.otpauth_uri} size={176} level="M" title="Código QR para la app autenticadora" />
+                  </span>
                 </span>
+                <details className="mt-3 text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">¿No puedes escanearlo? Escribe la clave a mano</summary>
+                  <p className="mt-2">
+                    Elige «Ingresar una clave de configuración», tipo «basada en tiempo», y escribe:{" "}
+                    <code className="rounded bg-muted px-1.5 py-0.5 text-sm font-bold tracking-wider text-foreground">{grouped(setup.secret)}</code>
+                    <br />
+                    Desde el mismo celular también puedes <a className="underline" href={setup.otpauth_uri}>abrirla directamente en la app</a>.
+                  </p>
+                </details>
               </li>
               <li>Escribe el código de 6 dígitos que muestra la app.</li>
             </ol>
@@ -125,7 +136,7 @@ export function MfaModal({ onClose, forced = false }: { onClose: () => void; for
             </button>
           </form>
         ) : (
-          <form onSubmit={start} className="grid gap-4 text-sm">
+          <form key="mfa-start" onSubmit={start} className="grid gap-4 text-sm">
             <p className="text-muted-foreground">
               Además de la contraseña, al ingresar se pedirá un código de 6 dígitos de una app autenticadora en tu celular.
             </p>

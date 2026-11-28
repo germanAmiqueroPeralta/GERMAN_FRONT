@@ -9,8 +9,6 @@ import type {
   Child,
   ChildControl,
   ChildControlInput,
-  ChildGuardian,
-  Guardian,
   HealthFacility,
 } from "@/lib/api/types";
 
@@ -69,18 +67,4 @@ export async function updateChildControl(controlId: string, input: ChildControlI
 
 export async function deleteChildControl(controlId: string) {
   return backend<null>(`/child-controls/${id(controlId)}`, { method: "DELETE" });
-}
-
-/** Búsqueda y seguimiento: padres, niños, vínculos, catálogo y todos los controles. */
-export async function loadTracking() {
-  const [guardians, children, links, packages, services, controls, facilities] = await Promise.all([
-    backend<Guardian[]>("/guardians"),
-    backend<Child[]>("/children"),
-    backend<ChildGuardian[]>("/child-guardians"),
-    backend<CarePackage[]>("/care-packages"),
-    backend<CareService[]>("/care-services"),
-    backend<ChildControl[]>("/child-controls"),
-    backend<HealthFacility[]>("/health-facilities"),
-  ]);
-  return combine({ guardians, children, links, packages, services, controls, facilities });
 }
