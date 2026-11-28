@@ -200,13 +200,13 @@ function AuthAlertCard({
   const Icon = alert.kind === "audit_chain_broken" ? FileWarning : KeyRound;
   const title =
     alert.kind === "brute_force_account"
-      ? `${alert.detail.total} contraseñas incorrectas contra ${alert.detail.full_name}`
+      ? `${alert.detail.total} contraseñas incorrectas contra ${alert.detail.full_name ?? `@${alert.detail.username}`}`
       : alert.kind === "brute_force_ip"
         ? `${alert.detail.total} logins fallidos desde la IP ${alert.detail.ip}`
         : `La auditoría fue alterada (registro ${alert.detail.broken_seq})`;
   const detail =
     alert.kind === "brute_force_account"
-      ? `@${alert.detail.username} · en ${alert.detail.window_minutes} min${alert.detail.locks ? " · la cuenta se bloqueó temporalmente" : ""} · desde ${alert.detail.ips.join(", ") || "IP desconocida"}`
+      ? `@${alert.detail.username} · en ${alert.detail.window_minutes ?? alert.detail.lockout_minutes ?? "?"} min${alert.detail.locks ? " · la cuenta se bloqueó temporalmente" : ""} · desde ${(alert.detail.ips ?? (alert.detail.ip ? [alert.detail.ip] : [])).join(", ") || "IP desconocida"}`
       : alert.kind === "brute_force_ip"
         ? `Probó ${alert.detail.accounts} cuentas en ${alert.detail.window_minutes} min: ${alert.detail.usernames.slice(0, 8).join(", ")}${alert.detail.usernames.length > 8 ? "…" : ""}`
         : `${alert.detail.reason}. Alguien con acceso directo a la base de datos editó o borró registros de auditoría.`;

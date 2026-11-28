@@ -1,12 +1,11 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, KeyRound, Link2, Pencil, Plus, Save, Search, ShieldAlert, Unlink, UserPlus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Database, KeyRound, Pencil, Plus, Save, ShieldAlert, Unlink, UserRound, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
 import {
   approvePendingLink,
   deleteGuardian,
-  linkChild,
   loadPendingLinks,
   loadPeople,
   rejectPendingLink,
@@ -24,6 +23,8 @@ import { TextField, submitWith } from "@/components/dashboard/forms";
 import { LoadState, Pagination, SearchField, SelectField, matches, optional, required, usePage } from "@/components/dashboard/admin/common";
 import { ChildFormModal } from "@/components/dashboard/admin/child-form-modal";
 import { GuardianHisSection } from "@/components/dashboard/admin/his-children";
+import { HisGuardiansList } from "@/components/dashboard/admin/his-guardians-view";
+import { TabButton, Tabs } from "@/components/dashboard/admin/his-shared";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
@@ -116,6 +117,7 @@ export function GuardiansView({ nav }: { nav: Nav }) {
   const [withoutChildren, setWithoutChildren] = useState(false);
   const [form, setForm] = useState<{ guardian?: Guardian } | null>(null);
   const [remove, setRemove] = useState<Guardian | null>(null);
+  const [tab, setTab] = useState<"his" | "sicna">("his");
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -129,10 +131,19 @@ export function GuardiansView({ nav }: { nav: Nav }) {
           .filter((l) => l.guardian_id === g.id && l.verified !== false)
           .map((l) => children.get(l.child_id))
           .filter((c): c is Child => !!c),
+        // Hijos de HIS-MINSA (verificados): también cuentan como hijos del padre.
+        hisKids: data.hisLinks.filter((l) => l.guardian_id === g.id && l.verified),
       }))
-      .filter(({ kids }) => !withoutChildren || !kids.length)
-      .filter(({ guardian, kids }) =>
-        matches(q, guardian.full_name, guardian.dni, guardian.phone, ...kids.map((k) => childName(k))),
+      .filter(({ kids, hisKids }) => !withoutChildren || !(kids.length + hisKids.length))
+      .filter(({ guardian, kids, hisKids }) =>
+        matches(
+          q,
+          guardian.full_name,
+          guardian.dni,
+          guardian.phone,
+          ...kids.map((k) => childName(k)),
+          ...hisKids.flatMap((h) => [h.his_name ?? "", h.child_name ?? "", h.document_number]),
+        ),
       )
       .sort((a, b) => a.guardian.full_name.localeCompare(b.guardian.full_name));
   }, [data, q, withoutChildren]);
@@ -143,7 +154,11 @@ export function GuardiansView({ nav }: { nav: Nav }) {
       <PageTitle
         kicker="Padres y niños"
         title="Padres y apoderados"
-        subtitle="Registra al padre y, dentro de su ficha, a sus hijos."
+        subtitle={
+          tab === "his"
+            ? "Todos los padres, madres y apoderados de HIS-MINSA, con sus hijos y si ya tienen cuenta en SICNA."
+            : "Padres registrados en SICNA. Sus hijos se toman de HIS-MINSA y se vinculan solos."
+        }
         action={
           <button className={buttonClass} onClick={() => setForm({})} disabled={!data}>
             <Plus className="size-4" />
@@ -152,6 +167,17 @@ export function GuardiansView({ nav }: { nav: Nav }) {
         }
       />
       <PendingLinksPanel onChanged={reload} />
+      <Tabs label="Origen de los padres">
+        <TabButton active={tab === "his"} onClick={() => setTab("his")} icon={Database}>
+          HIS-MINSA
+        </TabButton>
+        <TabButton active={tab === "sicna"} onClick={() => setTab("sicna")} icon={UserRound}>
+          Registrados en SICNA
+        </TabButton>
+      </Tabs>
+      {tab === "his" ? (
+        <HisGuardiansList nav={nav} onRegistered={reload} />
+      ) : (
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
         <FilterBar>
           <SearchField value={q} onChange={setQ} placeholder="Nombre, DNI, celular o nombre del hijo" />
@@ -162,17 +188,17 @@ export function GuardiansView({ nav }: { nav: Nav }) {
               onChange={(e) => setWithoutChildren(e.target.checked)}
               className="size-4 accent-(--primary)"
             />
-            Solo sin hijos registrados
+            Solo sin hijos
           </label>
           <p className="ml-auto self-center text-sm text-muted-foreground">{rows.length} padres</p>
         </FilterBar>
         <Table head={["Padre o apoderado", "DNI", "Contacto", "Hijos", "Portal", ""]} minWidth={900}>
           {rows.length ? (
-            items.map(({ guardian: g, account, kids }) => (
+            items.map(({ guardian: g, account, kids, hisKids }) => (
               <Tr key={g.id}>
                 <Td>
                   <button className="text-left hover:underline" onClick={() => nav.go({ name: "guardianDetail", guardianId: g.id })}>
-                    <PersonCell name={g.full_name} detail="Ver ficha y registrar hijos" />
+                    <PersonCell name={g.full_name} detail="Ver ficha y sus hijos" />
                   </button>
                 </Td>
                 <Td>{g.dni}</Td>
@@ -183,11 +209,21 @@ export function GuardiansView({ nav }: { nav: Nav }) {
                   </span>
                 </Td>
                 <Td>
-                  {kids.length ? (
+                  {kids.length + hisKids.length ? (
                     <span className="flex flex-wrap gap-1.5 max-md:justify-end">
                       {kids.map((k) => (
                         <span key={k.id} className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                           {k.first_names.split(" ")[0]} {k.last_names.split(" ")[0]}
+                        </span>
+                      ))}
+                      {hisKids.map((h) => (
+                        <span
+                          key={h.document_number}
+                          title={`De HIS-MINSA · ${h.document_number}`}
+                          className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                        >
+                          {h.child_name ?? h.his_name ?? h.document_number}
+                          <span className="rounded bg-primary/15 px-1 text-[10px] font-semibold">HIS</span>
                         </span>
                       ))}
                     </span>
@@ -227,6 +263,7 @@ export function GuardiansView({ nav }: { nav: Nav }) {
         </Table>
         <Pagination pager={pager} label="padres" />
       </LoadState>
+      )}
 
       {form && data && (
         <GuardianFormModal
@@ -298,7 +335,7 @@ function GuardianFormModal({
         },
         guardian?.id,
       ),
-      guardian ? "Datos del padre actualizados" : "Padre registrado. Ahora registra a sus hijos.",
+      guardian ? "Datos del padre actualizados" : undefined,
     );
     setPending(false);
     if (saved) {
@@ -382,8 +419,6 @@ export function GuardianDetailView({ nav, guardianId }: { nav: Nav; guardianId: 
   const { data, loading, error, reload } = usePeople();
   const run = useBackendAction();
   const [editing, setEditing] = useState(false);
-  const [newChild, setNewChild] = useState(false);
-  const [linking, setLinking] = useState(false);
   const [editChild, setEditChild] = useState<Child | null>(null);
   const [unlink, setUnlink] = useState<Child | null>(null);
 
@@ -407,7 +442,6 @@ export function GuardianDetailView({ nav, guardianId }: { nav: Nav; guardianId: 
   const { items: kidsPage, pager } = usePage(kids);
 
   const facilityById = useMemo(() => new Map(data?.facilities.map((f) => [f.id, f]) ?? []), [data]);
-  const noFacilities = data !== null && data.facilities.length === 0;
   const back = (
     <button className={secondaryButtonClass} onClick={() => nav.go({ name: "guardians" })}>
       <ArrowLeft className="size-4" />
@@ -454,83 +488,61 @@ export function GuardianDetailView({ nav, guardianId }: { nav: Nav; guardianId: 
               </button>
             </section>
 
-            <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <h2 className="text-lg font-semibold">Hijos ({kids.length})</h2>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <button className={secondaryButtonClass} onClick={() => setLinking(true)}>
-                  <Link2 className="size-4" />
-                  Vincular hijo existente
-                </button>
-                <button className={buttonClass} onClick={() => setNewChild(true)} disabled={noFacilities}>
-                  <UserPlus className="size-4" />
-                  Registrar hijo
-                </button>
-              </div>
-            </div>
-
-            {noFacilities && (
-              <div className="mb-4 flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground sm:flex-row sm:text-left">
-                Para registrar un hijo primero debe existir al menos un establecimiento de salud.
-                <button className={`${secondaryButtonClass} sm:ml-auto`} onClick={() => nav.go({ name: "facilities" })}>
-                  Ir a Establecimientos
-                  <ArrowRight className="size-4" />
-                </button>
-              </div>
-            )}
-
-            <Table head={["Niño", "Edad", "Establecimiento", "Parentesco", "Otros apoderados", ""]} minWidth={900}>
-              {kids.length ? (
-                kidsPage.map(({ child, relationship, others }) => (
-                  <Tr key={child.id}>
-                    <Td>
-                      <PersonCell name={childName(child)} detail={`Padrón ${child.padron_code}`} />
-                    </Td>
-                    <Td>{formatAge(ageDays(child.birth_date))}</Td>
-                    <Td>{facilityById.get(child.health_facility_id)?.name ?? "—"}</Td>
-                    <Td>
-                      <select
-                        key={`${child.id}-${relationship}`}
-                        aria-label={`Parentesco con ${childName(child)}`}
-                        className={`${inputClass} h-9 w-36`}
-                        defaultValue={relationship}
-                        onChange={async (e) => {
-                          const value = e.target.value;
-                          const ok = await run(updateLink(guardian.id, child.id, value), "Parentesco actualizado");
-                          if (ok) reload();
-                        }}
-                      >
-                        {[...new Set([relationship, ...RELATIONSHIPS])].map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </Td>
-                    <Td>
-                      <span className="text-xs text-muted-foreground">{others.join(", ") || "—"}</span>
-                    </Td>
-                    <Td>
-                      <RowActions label={childName(child)} onEdit={() => setEditChild(child)}>
-                        <button
-                          className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-destructive transition hover:bg-destructive/10"
-                          onClick={() => setUnlink(child)}
-                          aria-label={`Desvincular a ${childName(child)}`}
-                          title="Desvincular"
-                        >
-                          <Unlink className="size-4" />
-                        </button>
-                      </RowActions>
-                    </Td>
-                  </Tr>
-                ))
-              ) : (
-                <EmptyRow colSpan={6}>
-                  Este padre aún no tiene hijos registrados. Usa <b>Registrar hijo</b>, o <b>Vincular hijo existente</b> si
-                  el otro padre ya lo registró.
-                </EmptyRow>
-              )}
-            </Table>
-            <Pagination pager={pager} label="hijos" />
-
             <GuardianHisSection guardian={guardian} />
+
+            {/* Hijos registrados antes directamente en SICNA (los niños ya no se crean aquí: vienen de HIS-MINSA). */}
+            {kids.length > 0 && (
+              <section className="mt-8">
+                <h2 className="text-lg font-semibold">Hijos registrados en SICNA ({kids.length})</h2>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  Registro anterior: los hijos ahora se toman de HIS-MINSA. Aquí solo puedes corregir sus datos o desvincularlos.
+                </p>
+                <Table head={["Niño", "Edad", "Establecimiento", "Parentesco", "Otros apoderados", ""]} minWidth={900}>
+                  {kidsPage.map(({ child, relationship, others }) => (
+                    <Tr key={child.id}>
+                      <Td>
+                        <PersonCell name={childName(child)} detail={`Padrón ${child.padron_code}`} />
+                      </Td>
+                      <Td>{formatAge(ageDays(child.birth_date))}</Td>
+                      <Td>{facilityById.get(child.health_facility_id)?.name ?? "—"}</Td>
+                      <Td>
+                        <select
+                          key={`${child.id}-${relationship}`}
+                          aria-label={`Parentesco con ${childName(child)}`}
+                          className={`${inputClass} h-9 w-36`}
+                          defaultValue={relationship}
+                          onChange={async (e) => {
+                            const value = e.target.value;
+                            const ok = await run(updateLink(guardian.id, child.id, value), "Parentesco actualizado");
+                            if (ok) reload();
+                          }}
+                        >
+                          {[...new Set([relationship, ...RELATIONSHIPS])].map((r) => (
+                            <option key={r}>{r}</option>
+                          ))}
+                        </select>
+                      </Td>
+                      <Td>
+                        <span className="text-xs text-muted-foreground">{others.join(", ") || "—"}</span>
+                      </Td>
+                      <Td>
+                        <RowActions label={childName(child)} onEdit={() => setEditChild(child)}>
+                          <button
+                            className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-destructive transition hover:bg-destructive/10"
+                            onClick={() => setUnlink(child)}
+                            aria-label={`Desvincular a ${childName(child)}`}
+                            title="Desvincular"
+                          >
+                            <Unlink className="size-4" />
+                          </button>
+                        </RowActions>
+                      </Td>
+                    </Tr>
+                  ))}
+                </Table>
+                <Pagination pager={pager} label="hijos" />
+              </section>
+            )}
 
             {editing && (
               <GuardianFormModal
@@ -540,29 +552,12 @@ export function GuardianDetailView({ nav, guardianId }: { nav: Nav; guardianId: 
                 onSaved={reload}
               />
             )}
-            {newChild && (
-              <ChildFormModal
-                guardian={guardian}
-                facilities={data.facilities}
-                regions={data.regions}
-                onClose={() => setNewChild(false)}
-                onSaved={reload}
-              />
-            )}
             {editChild && (
               <ChildFormModal
                 child={editChild}
                 facilities={data.facilities}
                 regions={data.regions}
                 onClose={() => setEditChild(null)}
-                onSaved={reload}
-              />
-            )}
-            {linking && (
-              <LinkChildModal
-                guardian={guardian}
-                candidates={data.children.filter((c) => !kids.some((k) => k.child.id === c.id))}
-                onClose={() => setLinking(false)}
                 onSaved={reload}
               />
             )}
@@ -588,91 +583,5 @@ export function GuardianDetailView({ nav, guardianId }: { nav: Nav; guardianId: 
         )
       )}
     </LoadState>
-  );
-}
-
-/** Para el segundo padre: busca al niño que ya registró el otro y solo lo vincula. */
-function LinkChildModal({
-  guardian,
-  candidates,
-  onClose,
-  onSaved,
-}: {
-  guardian: Guardian;
-  candidates: Child[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const run = useBackendAction();
-  const [q, setQ] = useState("");
-  const [childId, setChildId] = useState<string | null>(null);
-  const [relationship, setRelationship] = useState("Padre");
-  const [pending, setPending] = useState(false);
-  const visible = candidates.filter((c) => matches(q, childName(c), c.dni, c.padron_code, c.mother_name)).slice(0, 50);
-
-  async function submit() {
-    if (!childId) return;
-    setPending(true);
-    const ok = await run(linkChild(guardian.id, childId, relationship), "Hijo vinculado correctamente");
-    setPending(false);
-    if (ok) {
-      onSaved();
-      onClose();
-    }
-  }
-
-  return (
-    <Modal title="Vincular hijo existente" subtitle={`Niño ya registrado que también está a cargo de ${guardian.full_name}`} onClose={onClose}>
-      <form onSubmit={submitWith(submit)} className="grid gap-4">
-        <span className="relative">
-          <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar por nombre, DNI, padrón o nombre de la madre"
-            aria-label="Buscar niño"
-            className={`${inputClass} pl-9`}
-          />
-        </span>
-        <div className="max-h-64 overflow-y-auto rounded-lg border border-border [scrollbar-width:thin]">
-          {visible.length ? (
-            visible.map((c) => (
-              <label key={c.id} className="flex cursor-pointer items-center gap-3 border-b border-border/60 px-3 py-2 text-sm last:border-0 hover:bg-muted/40">
-                <input
-                  type="radio"
-                  name="child"
-                  checked={childId === c.id}
-                  onChange={() => setChildId(c.id)}
-                  className="size-4 accent-(--primary)"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{childName(c)}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Padrón {c.padron_code} · {formatAge(ageDays(c.birth_date))}
-                    {c.mother_name ? ` · Madre: ${c.mother_name}` : ""}
-                  </span>
-                </span>
-              </label>
-            ))
-          ) : (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-              {q ? "Ningún niño coincide con la búsqueda." : "No hay otros niños registrados."}
-            </p>
-          )}
-        </div>
-        <SelectField
-          label="Parentesco"
-          name="relationship"
-          required
-          defaultValue={relationship}
-          onChange={setRelationship}
-          options={RELATIONSHIPS.map((r) => ({ value: r, label: r }))}
-        />
-        <button className={buttonClass} type="submit" disabled={pending || !childId}>
-          <Link2 className="size-4" />
-          {pending ? "Vinculando..." : "Vincular"}
-        </button>
-      </form>
-    </Modal>
   );
 }

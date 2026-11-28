@@ -20,6 +20,7 @@ import { todayISO } from "@/lib/sisnat/dates";
 import { TextField, labelClass, submitWith } from "@/components/dashboard/forms";
 import { SelectField, optional, required } from "@/components/dashboard/admin/common";
 import { Modal } from "@/components/ui/modal";
+import { DateField } from "@/components/ui/date-field";
 
 /**
  * Registrar un hijo desde la ficha de su padre (`guardian`) o editar un niño (`child`).
@@ -116,7 +117,7 @@ export function ChildFormModal({
               { value: "M", label: "Niño" },
             ]}
           />
-          <TextField label="Fecha de nacimiento" name="birth_date" type="date" required max={todayISO()} defaultValue={child?.birth_date} />
+          <DateField label="Fecha de nacimiento" name="birth_date" required max={todayISO()} defaultValue={child?.birth_date} />
           <TextField label="DNI" name="dni" inputMode="numeric" maxLength={8} pattern="\d{8}" defaultValue={child?.dni} placeholder="Opcional" />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

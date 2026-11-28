@@ -1,15 +1,15 @@
 "use client";
 
-import { ArrowRight, Baby, CheckCircle2, RefreshCw, ShieldAlert, TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
+import { ArrowRight, Baby, CheckCircle2, ShieldAlert, TrendingDown, TrendingUp, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackendQuery } from "@/hooks/use-backend";
-import { loadDashboard } from "@/lib/actions/admin/dashboard";
-import type { ChildControl } from "@/lib/api/types";
-import { inputClass, secondaryButtonClass } from "@/lib/dashboard/cred";
-import { childCoverage, pct, tally } from "@/lib/dashboard/coverage";
+import { loadHisDashboard } from "@/lib/actions/admin/his-population";
+import { inputClass } from "@/lib/dashboard/cred";
+import { pct } from "@/lib/dashboard/coverage";
 import { formatDate, todayISO } from "@/lib/sisnat/dates";
 import { PageTitle, StatusBadge, toneFor } from "@/components/dashboard/shared";
 import { LoadState } from "@/components/dashboard/admin/common";
+import { CoverageStatusBar } from "@/components/dashboard/admin/his-population-view";
 import type { Nav } from "@/components/dashboard/views/packages-view";
 
 type Data = NonNullable<ReturnType<typeof useDashboard>["data"]>;
@@ -18,45 +18,35 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 function useDashboard() {
-  return useBackendQuery("dashboard", loadDashboard);
+  return useBackendQuery("dashboard-his", loadHisDashboard);
 }
 
 /**
- * Pulso general de la red. El detalle (micro red, establecimiento, paquete) vive en Estadísticas
- * y las listas de trabajo en sus propias pantallas; aquí no se repiten.
+ * Pulso general de la red con los niños de HIS-MINSA: el cumplimiento viene del último cálculo del
+ * backend y las atenciones por mes se cuentan en vivo en HIS. El detalle vive en Estadísticas.
  */
 function summarize(data: Data) {
-  const today = todayISO();
-  const coverage = childCoverage(data, today);
-  const total = tally(coverage.flatMap((c) => c.items));
+  const s = data.summary;
   return {
-    done: total.done,
-    due: total.due,
-    coverage: pct(total.done, total.due),
-    children: coverage.length,
-    newborns: coverage.filter((c) => c.age <= 28).length,
-    atRisk: coverage.filter((c) => c.child.birth_condition !== "none").length,
+    done: s.done,
+    due: s.due,
+    coverage: pct(s.done, s.due),
+    children: s.children,
+    newborns: s.newborns,
+    atRisk: s.at_risk,
     withAccount: data.guardians.filter((g) => g.user_id).length,
   };
 }
 
-/** Atenciones cumplidas por año y mes, a partir de la fecha de atención de cada control. */
-function attentionsByYear(controls: ChildControl[]) {
-  const years = new Map<number, number[]>();
-  for (const c of controls) {
-    if (c.status !== "completed" || !c.completed_date) continue;
-    const year = Number(c.completed_date.slice(0, 4));
-    const month = Number(c.completed_date.slice(5, 7)) - 1;
-    if (!years.has(year)) years.set(year, Array(12).fill(0));
-    years.get(year)![month]++;
-  }
-  return years;
+/** { "2026": [ene, ...] } del backend -> Map de año a 12 meses. */
+function attentionsByYear(byMonth: Record<string, number[]>) {
+  return new Map(Object.entries(byMonth).map(([year, months]) => [Number(year), months]));
 }
 
 export function AdminDashboardView({ nav }: { nav: Nav }) {
   const { data, loading, error, reload } = useDashboard();
   const stats = useMemo(() => (data ? summarize(data) : null), [data]);
-  const byYear = useMemo(() => attentionsByYear(data?.controls ?? []), [data]);
+  const byYear = useMemo(() => attentionsByYear(data?.summary.attentions_by_month ?? {}), [data]);
 
   return (
     <>
@@ -64,16 +54,16 @@ export function AdminDashboardView({ nav }: { nav: Nav }) {
         kicker="Administración"
         title="Panel general"
         subtitle={`Situación de la Red de Salud Huamanga al ${formatDate(todayISO())}.`}
-        action={
-          <button className={secondaryButtonClass} onClick={reload} disabled={loading}>
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-            Actualizar
-          </button>
-        }
       />
+      <CoverageStatusBar status={data?.summary.status} onRefreshed={reload} />
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
         {data && stats && (
           <div className="grid gap-6">
+            {data.summary.his_error && (
+              <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+                No se pudo leer HIS-MINSA para las atenciones por mes: {data.summary.his_error}
+              </p>
+            )}
             <section className="grid gap-4 md:grid-cols-3">
               <Kpi
                 icon={CheckCircle2}
@@ -87,9 +77,9 @@ export function AdminDashboardView({ nav }: { nav: Nav }) {
               />
               <Kpi
                 icon={Baby}
-                label="Niños en el padrón"
+                label="Niños en HIS-MINSA"
                 value={stats.children.toLocaleString("es-PE")}
-                detail={`${stats.newborns} recién nacidos · ${stats.atRisk} en riesgo al nacer · ${stats.withAccount} familias con cuenta`}
+                detail={`${stats.newborns} recién nacidos · ${stats.atRisk} prematuros o de bajo peso · ${stats.withAccount} familias con cuenta`}
                 link="Ver niños"
                 onClick={() => nav.go({ name: "children" })}
               />
@@ -156,7 +146,7 @@ function AttentionsChart({ byYear }: { byYear: Map<number, number[]> }) {
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold">Atenciones registradas por mes</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Controles cumplidos según su fecha de atención</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Atenciones de niños menores de 12 años registradas en HIS-MINSA, en vivo</p>
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
           Año

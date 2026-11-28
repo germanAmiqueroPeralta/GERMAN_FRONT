@@ -8,6 +8,7 @@ import { buttonClass, inputClass } from "@/lib/dashboard/cred";
 import { ESTABLECIMIENTOS } from "@/lib/sisnat/catalog";
 import { todayISO } from "@/lib/sisnat/dates";
 import { submitWith } from "@/components/dashboard/forms";
+import { DateField } from "@/components/ui/date-field";
 
 /** Solicitud de revisión de una atención (apoderado → administrador). */
 export function ClaimModal({ onClose, defaultNinoId }: { onClose: () => void; defaultNinoId?: number }) {
@@ -80,10 +81,7 @@ export function ClaimModal({ onClose, defaultNinoId }: { onClose: () => void; de
               ))}
             </select>
           </label>
-          <label className={label}>
-            Fecha de atención
-            <input type="date" name="fecha_atencion" max={todayISO()} className={inputClass} />
-          </label>
+          <DateField label="Fecha de atención" name="fecha_atencion" max={todayISO()} />
         </div>
         <label className={label}>
           Mensaje o detalle

@@ -24,7 +24,7 @@ import {
 import { buttonClass, secondaryButtonClass, type Tone } from "@/lib/dashboard/cred";
 import { addDays, ageDays, formatAge, formatDate, todayISO } from "@/lib/sisnat/dates";
 import { EmptyRow, PageTitle, PersonCell, StatusBadge, Table, Td, Tr } from "@/components/dashboard/shared";
-import { labelClass, submitWith, textareaClass, TextField } from "@/components/dashboard/forms";
+import { labelClass, submitWith, textareaClass } from "@/components/dashboard/forms";
 import { LoadState, Pagination, SelectField, optional, required, usePage } from "@/components/dashboard/admin/common";
 import {
   FollowupModal,
@@ -35,6 +35,7 @@ import {
 } from "@/components/dashboard/admin/tracking-view";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
+import { DateField } from "@/components/ui/date-field";
 
 const claimTone: Record<ClaimStatus, Tone> = { pending: "warn", in_review: "default", resolved: "good", rejected: "danger" };
 const closed = (status: ClaimStatus) => status === "resolved" || status === "rejected";
@@ -99,28 +100,25 @@ export function PortalChildrenView({ nav }: { nav: Nav }) {
               pkg={data.packages.find((p) => p.id === row.service.package_id)}
               facilities={data.facilities}
               onClose={close}
-              onClaim={
-                child.source === "his"
-                  ? undefined
-                  : () => {
-                      close();
-                      setClaim({ childId: child.id, serviceId: row.service.id });
-                    }
-              }
+              onClaim={() => {
+                close();
+                setClaim({ childId: child.id, serviceId: row.service.id });
+              }}
             />
           )}
           footer={
-            child.source === "his" ? (
-              <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                <Database className="size-4" />
-                Datos de HIS-MINSA{child.facility_name ? ` · ${child.facility_name}` : ""}. Los reclamos se presentan en tu establecimiento.
-              </p>
-            ) : (
+            <span className="flex flex-wrap items-center justify-between gap-3">
+              {child.source === "his" && (
+                <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  <Database className="size-4" />
+                  Datos de HIS-MINSA{child.facility_name ? ` · ${child.facility_name}` : ""}
+                </span>
+              )}
               <button className={secondaryButtonClass} onClick={() => setClaim({ childId: child.id })}>
                 <MessageSquareWarning className="size-4" />
                 Presentar un reclamo
               </button>
-            )
+            </span>
           }
         />
       )}
@@ -155,7 +153,7 @@ export function ControlDetailModal({
   pkg?: CarePackage;
   facilities: HealthFacility[];
   onClose: () => void;
-  /** Sin `onClaim` (niños de HIS-MINSA) no se ofrece reclamar: el reclamo necesita al niño en SICNA. */
+  /** Sin `onClaim` no se ofrece reclamar desde el detalle. */
   onClaim?: () => void;
 }) {
   const { service, state } = row;
@@ -257,7 +255,7 @@ function PortalClaimModal({
   const { notify } = useSisnat();
   const [pending, setPending] = useState(false);
   const [childId, setChildId] = useState(defaultChildId ?? "");
-  const claimable = useMemo(() => portal.children.filter((c) => c.source !== "his"), [portal]);
+  const claimable = portal.children;
   const child = claimable.find((c) => c.id === childId);
 
   const services = useMemo(() => {
@@ -317,7 +315,7 @@ function PortalClaimModal({
             defaultValue={defaultServiceId}
             options={services.map((s) => ({ value: s.id, label: s.name }))}
           />
-          <TextField label="Fecha de la atención" name="attention_date" type="date" max={todayISO()} min={child?.birth_date} />
+          <DateField label="Fecha de la atención" name="attention_date" max={todayISO()} min={child?.birth_date} />
         </div>
         <label className={labelClass}>
           <span>
@@ -369,7 +367,7 @@ export function PortalClaimsView() {
         title="Mis reclamos"
         subtitle="Reclamos que presentaste sobre la atención de tus hijos y la respuesta del establecimiento."
         action={
-          <button className={buttonClass} onClick={() => setCreating(true)} disabled={!data?.overview.children.some((c) => c.source !== "his")}>
+          <button className={buttonClass} onClick={() => setCreating(true)} disabled={!data?.overview.children.length}>
             <Plus className="size-4" />
             Nuevo reclamo
           </button>

@@ -7,6 +7,7 @@ import type {
   ChildGuardian,
   ChildInput,
   Guardian,
+  GuardianHisChild,
   GuardianInput,
   PendingLink,
   HealthFacility,
@@ -17,16 +18,18 @@ import type {
 
 /** Todo lo que necesitan las pantallas de padres y niños, en una sola ida al servidor. */
 export async function loadPeople() {
-  const [guardians, children, links, facilities, regions, users, roles] = await Promise.all([
+  const [guardians, children, links, hisLinks, facilities, regions, users, roles] = await Promise.all([
     backend<Guardian[]>("/guardians"),
     backend<Child[]>("/children"),
     backend<ChildGuardian[]>("/child-guardians"),
+    // Hijos de HIS-MINSA vinculados a cada padre (con su nombre de HIS si lo hay).
+    backend<GuardianHisChild[]>("/guardian-his-children").then(orEmpty),
     backend<HealthFacility[]>("/health-facilities"),
     backend<Region[]>("/regions"),
     backend<User[]>("/users").then(orEmpty),
     backend<Role[]>("/roles").then(orEmpty),
   ]);
-  return combine({ guardians, children, links, facilities, regions, users, roles });
+  return combine({ guardians, children, links, hisLinks, facilities, regions, users, roles });
 }
 
 /* ───────────── Padres ───────────── */

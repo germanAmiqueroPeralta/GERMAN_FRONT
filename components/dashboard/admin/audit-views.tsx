@@ -28,6 +28,7 @@ import {
 } from "@/components/dashboard/admin/audit-labels";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
+import { DateField } from "@/components/ui/date-field";
 
 const PAGE_SIZE = 50;
 
@@ -110,14 +111,8 @@ export function AuditLogView() {
             ))}
           </select>
         </label>
-        <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-          Desde
-          <input type="date" className={inputClass} value={filters.date_from ?? ""} onChange={(e) => change({ date_from: e.target.value || undefined })} />
-        </label>
-        <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-          Hasta
-          <input type="date" className={inputClass} value={filters.date_to ?? ""} onChange={(e) => change({ date_to: e.target.value || undefined })} />
-        </label>
+        <DateField label="Desde" value={filters.date_from ?? ""} onChange={(v) => change({ date_from: v })} max={filters.date_to} showWords={false} />
+        <DateField label="Hasta" value={filters.date_to ?? ""} onChange={(v) => change({ date_to: v })} min={filters.date_from} showWords={false} />
         <ResetButton onClick={() => change({ user_id: undefined, affected_table: undefined, action: undefined, date_from: undefined, date_to: undefined })} />
         <p className="ml-auto self-center text-sm text-muted-foreground">{logs.loading && logs.data ? "Actualizando..." : `${total} registros`}</p>
       </FilterBar>

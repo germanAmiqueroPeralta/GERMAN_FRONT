@@ -1,11 +1,11 @@
 "use client";
 
-import { ArrowRight, Plus, Save } from "lucide-react";
+import { ArrowRight, Plus, RefreshCw, Save } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
-import { deleteFacility, deleteRegion, loadTerritory, saveFacility, saveRegion } from "@/lib/actions/admin/territory";
+import { deleteFacility, deleteRegion, loadTerritory, saveFacility, saveRegion, syncHisTerritory } from "@/lib/actions/admin/territory";
 import type { HealthFacility, Region } from "@/lib/api/types";
-import { buttonClass, inputClass } from "@/lib/dashboard/cred";
+import { buttonClass, inputClass, secondaryButtonClass } from "@/lib/dashboard/cred";
 import { EmptyRow, FilterBar, PageTitle, StatusBadge, Table, Td, Tr } from "@/components/dashboard/shared";
 import { RowActions } from "@/components/dashboard/row-actions";
 import { TextField, submitWith } from "@/components/dashboard/forms";
@@ -15,6 +15,37 @@ import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
 
 const DEFAULT_NETWORK = "Huamanga Health Network";
+
+/** Etiqueta para lo que viene del catálogo de HIS-MINSA. */
+function HisTag() {
+  return (
+    <span title="Sincronizado con HIS-MINSA" className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+      HIS
+    </span>
+  );
+}
+
+/** Trae de HIS-MINSA las micro redes y establecimientos nuevos o cambiados (también se hace solo cada 24 h). */
+function SyncHisButton({ onDone }: { onDone: () => void }) {
+  const run = useBackendAction();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className={secondaryButtonClass}
+      disabled={busy}
+      title="Crea y actualiza micro redes y establecimientos según HIS-MINSA"
+      onClick={async () => {
+        setBusy(true);
+        const ok = await run(syncHisTerritory());
+        setBusy(false);
+        if (ok) onDone();
+      }}
+    >
+      <RefreshCw className={`size-4 ${busy ? "animate-spin" : ""}`} />
+      {busy ? "Sincronizando..." : "Sincronizar con HIS"}
+    </button>
+  );
+}
 
 /* ───────────── Micro redes ───────────── */
 
@@ -38,12 +69,15 @@ export function RegionsView({ nav }: { nav: Nav }) {
       <PageTitle
         kicker="Territorio"
         title="Micro redes"
-        subtitle="Primer paso del territorio: cada establecimiento de salud pertenece a una micro red."
+        subtitle="Cada establecimiento de salud pertenece a una micro red. Las de HIS-MINSA se crean y actualizan solas."
         action={
-          <button className={buttonClass} onClick={() => setForm({})}>
-            <Plus className="size-4" />
-            Nueva micro red
-          </button>
+          <span className="flex flex-wrap gap-2">
+            <SyncHisButton onDone={reload} />
+            <button className={buttonClass} onClick={() => setForm({})}>
+              <Plus className="size-4" />
+              Nueva micro red
+            </button>
+          </span>
         }
       />
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
@@ -58,7 +92,10 @@ export function RegionsView({ nav }: { nav: Nav }) {
               return (
                 <Tr key={r.id}>
                   <Td>
-                    <span className="font-semibold">{r.name}</span>
+                    <span className="flex items-center gap-2 font-semibold">
+                      {r.name}
+                      {r.his_code && <HisTag />}
+                    </span>
                   </Td>
                   <Td>{r.health_network ?? "—"}</Td>
                   <Td>
@@ -167,12 +204,15 @@ export function FacilitiesView({ nav }: { nav: Nav }) {
       <PageTitle
         kicker="Territorio"
         title="Establecimientos de salud"
-        subtitle="Puestos y centros de salud. Cada niño del padrón pertenece a uno."
+        subtitle="Puestos, centros de salud y hospitales. Los de HIS-MINSA se crean y actualizan solos."
         action={
-          <button className={buttonClass} onClick={() => setForm({})} disabled={!data || noRegions}>
-            <Plus className="size-4" />
-            Nuevo establecimiento
-          </button>
+          <span className="flex flex-wrap gap-2">
+            <SyncHisButton onDone={reload} />
+            <button className={buttonClass} onClick={() => setForm({})} disabled={!data || noRegions}>
+              <Plus className="size-4" />
+              Nuevo establecimiento
+            </button>
+          </span>
         }
       />
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
@@ -201,13 +241,17 @@ export function FacilitiesView({ nav }: { nav: Nav }) {
               </label>
               <p className="ml-auto self-center text-sm text-muted-foreground">{rows.length} establecimientos</p>
             </FilterBar>
-            <Table head={["Establecimiento", "Micro red", ""]} minWidth={600}>
+            <Table head={["Establecimiento", "RENIPRESS", "Micro red", ""]} minWidth={700}>
               {rows.length ? (
                 items.map((f) => (
                   <Tr key={f.id}>
                     <Td>
-                      <span className="font-semibold">{f.name}</span>
+                      <span className="flex items-center gap-2 font-semibold">
+                        {f.name}
+                        {f.his_id != null && <HisTag />}
+                      </span>
                     </Td>
+                    <Td className="tabular-nums text-muted-foreground">{f.renipress ?? "—"}</Td>
                     <Td>{regionById.get(f.region_id)?.name ?? "Micro red inactiva"}</Td>
                     <Td>
                       <RowActions label={f.name} onEdit={() => setForm({ facility: f })} onDelete={() => setRemove(f)} />
@@ -215,7 +259,7 @@ export function FacilitiesView({ nav }: { nav: Nav }) {
                   </Tr>
                 ))
               ) : (
-                <EmptyRow colSpan={3}>
+                <EmptyRow colSpan={4}>
                   {q || regionFilter ? "No hay establecimientos para esta búsqueda." : "Aún no hay establecimientos registrados."}
                 </EmptyRow>
               )}

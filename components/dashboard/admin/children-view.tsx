@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ClipboardCheck, Info } from "lucide-react";
+import { ClipboardCheck, Database, Info, UserRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackendAction } from "@/hooks/use-backend";
 import { deleteChild } from "@/lib/actions/admin/people";
@@ -11,11 +11,49 @@ import { EmptyRow, FilterBar, PageTitle, PersonCell, StatusBadge, Table, Td, Tr 
 import { RowActions } from "@/components/dashboard/row-actions";
 import { LoadState, Pagination, SearchField, matches, usePage } from "@/components/dashboard/admin/common";
 import { ChildFormModal } from "@/components/dashboard/admin/child-form-modal";
+import { HisChildrenList } from "@/components/dashboard/admin/his-population-view";
+import { TabButton, Tabs } from "@/components/dashboard/admin/his-shared";
 import { usePeople } from "@/components/dashboard/admin/guardian-views";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
 
+type Tab = "his" | "sicna";
+
+/**
+ * Niños: por defecto todos los de HIS-MINSA (SQL Server, paginados en el backend); en la otra
+ * pestaña, los registrados directamente en SICNA (Postgres), como antes.
+ */
 export function ChildrenView({ nav }: { nav: Nav }) {
+  const [tab, setTab] = useState<Tab>("his");
+  return (
+    <>
+      <PageTitle
+        kicker="Padres y niños"
+        title="Niños"
+        subtitle={
+          tab === "his"
+            ? "Todos los niños de 0 a 11 años registrados en HIS-MINSA, con su cumplimiento y sus responsables."
+            : "Niños registrados antes directamente en SICNA. Los niños nuevos se toman de HIS-MINSA."
+        }
+        action={
+undefined
+        }
+      />
+      <Tabs label="Origen de los niños">
+        <TabButton active={tab === "his"} onClick={() => setTab("his")} icon={Database}>
+          HIS-MINSA
+        </TabButton>
+        <TabButton active={tab === "sicna"} onClick={() => setTab("sicna")} icon={UserRound}>
+          Registrados en SICNA
+        </TabButton>
+      </Tabs>
+      {tab === "his" ? <HisChildrenList nav={nav} /> : <SicnaChildrenList nav={nav} />}
+    </>
+  );
+}
+
+
+function SicnaChildrenList({ nav }: { nav: Nav }) {
   const { data, loading, error, reload } = usePeople();
   const run = useBackendAction();
   const [q, setQ] = useState("");
@@ -44,17 +82,6 @@ export function ChildrenView({ nav }: { nav: Nav }) {
 
   return (
     <>
-      <PageTitle
-        kicker="Padres y niños"
-        title="Niños (padrón nominal)"
-        subtitle="Todos los niños registrados. Para registrar uno nuevo, entra a la ficha de su padre."
-        action={
-          <button className={secondaryButtonClass} onClick={() => nav.go({ name: "guardians" })}>
-            Registrar desde Padres
-            <ArrowRight className="size-4" />
-          </button>
-        }
-      />
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
         <FilterBar>
           <SearchField value={q} onChange={setQ} placeholder="Nombre, DNI, padrón o nombre de la madre" />
@@ -74,7 +101,7 @@ export function ChildrenView({ nav }: { nav: Nav }) {
         {rows.some((r) => !r.parents.length) && (
           <p className="mb-4 flex gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
             <Info className="mt-0.5 size-4 shrink-0 text-warning" />
-            Hay niños sin padre vinculado: búscalos en la ficha de su padre con <b>Vincular hijo existente</b>.
+            Hay niños de este registro anterior sin padre vinculado.
           </p>
         )}
         <Table head={["Niño", "Nacimiento", "DNI", "Establecimiento", "Condición", "Padres", ""]} minWidth={1000}>

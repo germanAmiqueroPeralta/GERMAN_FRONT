@@ -6,31 +6,34 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
-  ClipboardCheck,
   Contact,
+  Database,
   MinusCircle,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useBackendQuery } from "@/hooks/use-backend";
-import { loadTracking } from "@/lib/actions/admin/catalog";
+import { useEffect, useState } from "react";
+import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
+import { loadHisCatalog, loadHisChildren, loadHisFollowup, loadHisGuardians } from "@/lib/actions/admin/his-population";
 import { applicableServices, packagePhase, serviceState, type ServiceState } from "@/lib/api/cred";
 import {
   birthConditionLabels,
   childName,
   type CarePackage,
   type CareService,
-  type Child,
   type ChildControl,
   type ChildLike,
   type Guardian,
+  type HisChildRow,
+  type HisGuardianRow,
+  type PortalChild,
+  type PortalControl,
 } from "@/lib/api/types";
 import { secondaryButtonClass } from "@/lib/dashboard/cred";
 import { addDays, ageDays, formatAge, formatDate } from "@/lib/sisnat/dates";
 import { PageTitle, Progress, StatusBadge, groupBy, toneFor } from "@/components/dashboard/shared";
-import { LoadState, SearchField, matches } from "@/components/dashboard/admin/common";
-import { ControlFormModal } from "@/components/dashboard/admin/child-controls-view";
+import { LoadState, SearchField } from "@/components/dashboard/admin/common";
+import { ControlDetailModal } from "@/components/dashboard/guardian/portal-views";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
 
@@ -54,9 +57,6 @@ export const states: Record<ServiceState, { label: string; icon: LucideIcon; box
   not_applicable: { label: "No aplica", icon: MinusCircle, box: "border-border bg-muted/40", iconClass: "text-muted-foreground" },
 };
 
-function useTracking() {
-  return useBackendQuery("tracking", loadTracking);
-}
 
 /** Paquetes del niño con el estado de cada prestación (cumplida, vencida, falta o próxima). */
 export function followup(
@@ -91,168 +91,228 @@ export function followup(
 
 /* ───────────── Pantalla de búsqueda ───────────── */
 
+/**
+ * Búsqueda y seguimiento sobre HIS-MINSA: por padre (los padres de HIS y sus hijos) o por hijo (los
+ * niños de HIS). La búsqueda la hace el backend en HIS; el seguimiento de cada niño se lee en vivo.
+ */
 export function TrackingSearchView({ nav }: { nav: Nav }) {
-  const { data, loading, error, reload } = useTracking();
+  const catalog = useBackendQuery("his-catalog", loadHisCatalog);
   const [mode, setMode] = useState<Mode>("guardian");
-  const [q, setQ] = useState("");
-  const [guardianId, setGuardianId] = useState<string | null>(null);
-  const [childId, setChildId] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [q, setQ] = useState<string | undefined>();
+  const [guardian, setGuardian] = useState<HisGuardianRow | null>(null);
+  const [viewing, setViewing] = useState<{ child: PortalChild; controls: PortalControl[]; parents: { guardian: { full_name: string }; relationship: string }[] } | null>(null);
+  const run = useBackendAction();
 
-  const childrenOf = useMemo(() => {
-    const map = new Map<string, { child: Child; relationship: string }[]>();
-    if (!data) return map;
-    const byId = new Map(data.children.map((c) => [c.id, c]));
-    for (const l of data.links) {
-      const child = byId.get(l.child_id);
-      if (!child) continue;
-      map.set(l.guardian_id, [...(map.get(l.guardian_id) ?? []), { child, relationship: l.relationship }]);
-    }
-    return map;
-  }, [data]);
+  // Se busca en HIS al dejar de escribir.
+  useEffect(() => {
+    const timer = setTimeout(() => setQ((prev) => (prev === (text.trim() || undefined) ? prev : text.trim() || undefined)), 400);
+    return () => clearTimeout(timer);
+  }, [text]);
 
-  const parentsOf = (id: string) => {
-    if (!data) return [];
-    const byId = new Map(data.guardians.map((g) => [g.id, g]));
-    return data.links
-      .filter((l) => l.child_id === id && byId.has(l.guardian_id))
-      .map((l) => ({ guardian: byId.get(l.guardian_id)!, relationship: l.relationship }));
-  };
-
-  const guardianResults = (data?.guardians ?? [])
-    .filter((g) => matches(q, g.full_name, g.dni, g.phone, ...(childrenOf.get(g.id) ?? []).map((k) => childName(k.child))))
-    .sort((a, b) => a.full_name.localeCompare(b.full_name));
-  const childResults = (data?.children ?? [])
-    .filter((c) => matches(q, childName(c), c.dni, c.padron_code, c.mother_name))
-    .sort((a, b) => a.last_names.localeCompare(b.last_names));
-
-  const guardian = data?.guardians.find((g) => g.id === guardianId);
-  const selectedChild = data?.children.find((c) => c.id === childId);
-  const summaries = useMemo(() => new Map(data?.children.map((c) => [c.id, followup(c, data)]) ?? []), [data]);
+  const guardians = useBackendQuery(`tracking-guardians-${mode}-${q ?? ""}`, () =>
+    mode === "guardian" ? loadHisGuardians(q, undefined, 0, 50) : Promise.resolve({ ok: true as const, data: null, msg: "" }),
+  );
+  const children = useBackendQuery(`tracking-children-${mode}-${q ?? ""}`, () =>
+    mode === "child" ? loadHisChildren({ q }, 0, 50) : Promise.resolve({ ok: true as const, data: null, msg: "" }),
+  );
 
   function switchMode(next: Mode) {
     setMode(next);
-    setQ("");
-    setGuardianId(null);
+    setText("");
+    setQ(undefined);
+    setGuardian(null);
   }
+
+  async function openChild(row: HisChildRow) {
+    const data = await run(loadHisFollowup([row.document_number]), "Seguimiento leído de HIS-MINSA");
+    const child = data?.children[0];
+    if (!child) return;
+    setViewing({
+      child,
+      controls: data.controls,
+      parents: row.his_guardians.map((g) => ({ guardian: { full_name: g.full_name }, relationship: g.relationship })),
+    });
+  }
+
+  const packages = catalog.data?.packages ?? [];
+  const services = catalog.data?.services ?? [];
+  const guardianRows = guardians.data?.guardians ?? [];
+  const childRows = children.data?.children ?? [];
+  const total = mode === "guardian" ? (guardians.data?.total ?? 0) : (children.data?.total ?? 0);
+  const listLoading = mode === "guardian" ? guardians.loading : children.loading;
 
   return (
     <>
       <PageTitle
         kicker="Atención CRED"
         title="Búsqueda y seguimiento"
-        subtitle="Busca a un padre para ver a sus hijos, o directamente al niño, y revisa qué prestaciones cumplió."
+        subtitle="Busca a un padre para ver a sus hijos, o directamente al niño, y revisa qué prestaciones cumplió (datos de HIS-MINSA)."
       />
-      <LoadState loading={loading && !data} error={error} onRetry={reload}>
-        {data && (
-          <>
-            <div className="mb-4 inline-flex rounded-lg border border-border bg-card p-1" role="tablist">
-              {(
-                [
-                  ["guardian", "Por padre", Contact],
-                  ["child", "Por hijo", Baby],
-                ] as const
-              ).map(([value, label, Icon]) => (
-                <button
-                  key={value}
-                  role="tab"
-                  aria-selected={mode === value}
-                  onClick={() => switchMode(value)}
-                  className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition ${mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}
-                >
-                  <Icon className="size-4" />
-                  {label}
-                </button>
-              ))}
-            </div>
+      <LoadState loading={catalog.loading && !catalog.data} error={catalog.error} onRetry={catalog.reload}>
+        <div className="mb-4 inline-flex rounded-lg border border-border bg-card p-1" role="tablist">
+          {(
+            [
+              ["guardian", "Por padre", Contact],
+              ["child", "Por hijo", Baby],
+            ] as const
+          ).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              role="tab"
+              aria-selected={mode === value}
+              onClick={() => switchMode(value)}
+              className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition ${mode === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}
+            >
+              <Icon className="size-4" />
+              {label}
+            </button>
+          ))}
+        </div>
 
-            <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
-              <section className="grid min-w-0 content-start gap-3 self-start rounded-xl border border-border bg-card p-4">
-                <SearchField
-                  value={q}
-                  onChange={setQ}
-                  placeholder={mode === "guardian" ? "Nombre o DNI del padre, o nombre del hijo" : "Nombre, DNI, padrón o madre"}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {mode === "guardian" ? `${guardianResults.length} padres` : `${childResults.length} niños`}
-                </p>
-                <ul className="-mx-1 grid max-h-[32rem] grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto pr-1 [scrollbar-width:thin]">
-                  {mode === "guardian"
-                    ? guardianResults.map((g) => (
-                        <ResultRow
-                          key={g.id}
-                          active={g.id === guardianId}
-                          onClick={() => setGuardianId(g.id)}
-                          title={g.full_name}
-                          detail={`DNI ${g.dni} · ${(childrenOf.get(g.id) ?? []).length} hijo(s)`}
-                        />
-                      ))
-                    : childResults.map((c) => {
-                        const s = summaries.get(c.id)!;
-                        return (
-                          <ResultRow
-                            key={c.id}
-                            active={c.id === childId}
-                            onClick={() => setChildId(c.id)}
-                            title={childName(c)}
-                            detail={`${formatAge(s.age)} · Padrón ${c.padron_code}`}
-                            side={<StatusBadge tone={toneFor(s.coverage)}>{s.coverage}%</StatusBadge>}
-                          />
-                        );
-                      })}
-                  {(mode === "guardian" ? guardianResults : childResults).length === 0 && (
-                    <li className="px-2 py-8 text-center text-sm text-muted-foreground">Sin resultados.</li>
-                  )}
-                </ul>
-              </section>
-
-              <section className="min-w-0">
-                {mode === "guardian" ? (
-                  guardian ? (
-                    <GuardianChildren
-                      guardian={guardian}
-                      kids={childrenOf.get(guardian.id) ?? []}
-                      summaries={summaries}
-                      onOpen={setChildId}
+        <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+          <section className="grid min-w-0 content-start gap-3 self-start rounded-xl border border-border bg-card p-4">
+            <SearchField
+              value={text}
+              onChange={setText}
+              placeholder={mode === "guardian" ? "Nombre o DNI del padre, o DNI del hijo" : "Nombre o DNI/CNV del niño, o DNI del padre"}
+            />
+            <p className="text-xs text-muted-foreground">
+              {listLoading ? "Buscando en HIS-MINSA..." : `${total.toLocaleString("es-PE")} ${mode === "guardian" ? "padres" : "niños"}`}
+              {total > 50 && !listLoading ? " · se muestran los primeros 50, afina la búsqueda" : ""}
+            </p>
+            <ul className={`-mx-1 grid max-h-[32rem] grid-cols-[minmax(0,1fr)] gap-1 overflow-y-auto pr-1 [scrollbar-width:thin] ${listLoading ? "opacity-60" : ""}`}>
+              {mode === "guardian"
+                ? guardianRows.map((g) => (
+                    <ResultRow
+                      key={g.document_number}
+                      active={g.document_number === guardian?.document_number}
+                      onClick={() => setGuardian(g)}
+                      title={g.full_name}
+                      detail={`DNI ${g.document_number} · ${g.children.length} hijo(s)`}
                     />
-                  ) : (
-                    <Placeholder icon={Contact} text="Busca y elige a un padre para ver a sus hijos." />
-                  )
-                ) : (
-                  <Placeholder icon={Baby} text="Busca y elige a un niño para abrir su seguimiento." />
-                )}
-              </section>
-            </div>
+                  ))
+                : childRows.map((c) => (
+                    <ResultRow
+                      key={c.document_number}
+                      active={c.document_number === viewing?.child.dni}
+                      onClick={() => openChild(c)}
+                      title={[c.first_names, c.last_names].filter(Boolean).join(" ") || `${c.document_type} ${c.document_number}`}
+                      detail={`${c.birth_date ? formatAge(ageDays(c.birth_date)) : "—"} · ${c.document_type} ${c.document_number}`}
+                      side={
+                        c.coverage && c.coverage.level !== "pending" ? (
+                          <StatusBadge tone={toneFor(c.coverage.value)}>{c.coverage.value}%</StatusBadge>
+                        ) : undefined
+                      }
+                    />
+                  ))}
+              {!listLoading && (mode === "guardian" ? guardianRows : childRows).length === 0 && (
+                <li className="px-2 py-8 text-center text-sm text-muted-foreground">
+                  {mode === "guardian" && guardians.data && !guardians.data.available
+                    ? "La base de HIS-MINSA conectada no tiene datos de padres: busca por hijo."
+                    : "Sin resultados."}
+                </li>
+              )}
+            </ul>
+          </section>
 
-            {selectedChild && (
-              <FollowupModal
-                followup={summaries.get(selectedChild.id)!}
-                parents={parentsOf(selectedChild.id)}
-                onClose={() => setChildId(null)}
-                renderPick={(row, close) => (
-                  <ControlFormModal
-                    child={selectedChild}
-                    service={row.service}
-                    control={row.control}
-                    facilities={data.facilities}
-                    onClose={close}
-                    onSaved={reload}
-                  />
-                )}
-                footer={
-                  <button
-                    className={secondaryButtonClass}
-                    onClick={() => nav.go({ name: "childControls", childId: selectedChild.id })}
-                  >
-                    <ClipboardCheck className="size-4" />
-                    Abrir ficha de controles
-                  </button>
-                }
+          <section className="min-w-0">
+            {mode === "guardian" ? (
+              guardian ? (
+                <HisGuardianChildren
+                  key={guardian.document_number}
+                  guardian={guardian}
+                  packages={packages}
+                  services={services}
+                  onOpen={(child, controls) =>
+                    setViewing({
+                      child,
+                      controls,
+                      parents: [{ guardian: { full_name: guardian.full_name }, relationship: child.relationship }],
+                    })
+                  }
+                  nav={nav}
+                />
+              ) : (
+                <Placeholder icon={Contact} text="Busca y elige a un padre para ver a sus hijos." />
+              )
+            ) : (
+              <Placeholder icon={Baby} text="Busca y elige a un niño para abrir su seguimiento." />
+            )}
+          </section>
+        </div>
+
+        {viewing && (
+          <FollowupModal
+            followup={followup(viewing.child, { controls: viewing.controls, packages, services })}
+            parents={viewing.parents}
+            onClose={() => setViewing(null)}
+            renderPick={(row, close) => (
+              <ControlDetailModal
+                row={row}
+                child={viewing.child}
+                pkg={packages.find((p) => p.id === row.service.package_id)}
+                facilities={[]}
+                onClose={close}
               />
             )}
-          </>
+            footer={
+              <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                <Database className="size-4" />
+                Solo lectura: las atenciones se registran en HIS-MINSA{viewing.child.facility_name ? ` · ${viewing.child.facility_name}` : ""}.
+              </p>
+            }
+          />
         )}
       </LoadState>
     </>
+  );
+}
+
+/** Hijos de un padre de HIS con su seguimiento (se leen de HIS al elegir al padre). */
+function HisGuardianChildren({
+  guardian,
+  packages,
+  services,
+  onOpen,
+  nav,
+}: {
+  guardian: HisGuardianRow;
+  packages: CarePackage[];
+  services: CareService[];
+  onOpen: (child: PortalChild, controls: PortalControl[]) => void;
+  nav: Nav;
+}) {
+  const documents = guardian.children.map((c) => c.document_number);
+  const data = useBackendQuery(`tracking-followup-${documents.join(",")}`, () => loadHisFollowup(documents));
+  const relationships = new Map(guardian.children.map((c) => [c.document_number, c.relationship]));
+
+  const kids = (data.data?.children ?? []).map((child) => ({
+    child: { ...child, relationship: relationships.get(child.dni ?? "") ?? child.relationship },
+    relationship: relationships.get(child.dni ?? "") ?? child.relationship,
+  }));
+  const summaries = new Map(kids.map(({ child }) => [child.id, followup(child, { controls: data.data?.controls ?? [], packages, services })]));
+
+  return (
+    <LoadState loading={data.loading && !data.data} error={data.error} onRetry={data.reload}>
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        {guardian.guardian_id && (
+          <button className={secondaryButtonClass} onClick={() => nav.go({ name: "guardianDetail", guardianId: guardian.guardian_id! })}>
+            Ver ficha del padre
+            <ChevronRight className="size-4" />
+          </button>
+        )}
+      </div>
+      <GuardianChildren
+        guardian={{ full_name: guardian.full_name, dni: guardian.document_number, phone: guardian.phone }}
+        kids={kids}
+        summaries={summaries}
+        onOpen={(id) => {
+          const child = kids.find((k) => k.child.id === id)?.child;
+          if (child) onOpen(child, (data.data?.controls ?? []).filter((c) => c.child_id === id));
+        }}
+      />
+    </LoadState>
   );
 }
 
@@ -303,7 +363,7 @@ export function GuardianChildren({
   onOpen,
   showGuardian = true,
 }: {
-  guardian: Guardian;
+  guardian: Pick<Guardian, "full_name" | "dni" | "phone">;
   kids: { child: ChildLike; relationship: string }[];
   summaries: Map<string, Followup>;
   onOpen: (childId: string) => void;

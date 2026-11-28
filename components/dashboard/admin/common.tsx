@@ -69,7 +69,15 @@ export function SelectField({
         onChange={(e) => onChange?.(e.target.value)}
         className={inputClass}
       >
-        {placeholder !== undefined && <option value="">{placeholder}</option>}
+        {/* Obligatorio: el texto guía se ve al inicio pero no se ofrece como opción. Opcional: elegirlo = "ninguno". */}
+        {placeholder !== undefined &&
+          (required ? (
+            <option value="" disabled hidden>
+              {placeholder}
+            </option>
+          ) : (
+            <option value="">{placeholder}</option>
+          ))}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

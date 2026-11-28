@@ -12,6 +12,7 @@ import { RowActions } from "@/components/dashboard/row-actions";
 import { resetUserMfaAction } from "@/lib/actions/account";
 import { TextField, labelClass, submitWith } from "@/components/dashboard/forms";
 import { LoadState, Pagination, SearchField, SelectField, matches, optional, required, usePage } from "@/components/dashboard/admin/common";
+import { GuardianUserForm } from "@/components/dashboard/admin/guardian-user-form";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 
@@ -179,7 +180,10 @@ function UserFormModal({
   const [roleId, setRoleId] = useState(user?.role_id ?? "");
   const [regionIds, setRegionIds] = useState<string[]>(user?.region_ids ?? []);
   const [blocked, setBlocked] = useState(user?.blocked ?? false);
-  const isStaff = roles.find((r) => r.id === roleId)?.name === "health_staff";
+  const roleName = roles.find((r) => r.id === roleId)?.name;
+  const isStaff = roleName === "health_staff";
+  // Nuevo apoderado: se busca por DNI en HIS-MINSA y se crea el padre con su cuenta (no un usuario suelto).
+  const newGuardian = !user && roleName === "guardian";
 
   async function submit(form: FormData) {
     const password = required(form, "password");
@@ -209,6 +213,21 @@ function UserFormModal({
       subtitle={user ? `@${user.username}` : "Cuenta para ingresar al sistema"}
       onClose={onClose}
     >
+      <div className="mb-4">
+        <SelectField
+          label="Rol"
+          name="role_id"
+          required
+          defaultValue={roleId}
+          placeholder="Seleccionar rol"
+          onChange={setRoleId}
+          options={roles.map((r) => ({ value: r.id, label: sessionRoleLabels[r.name] }))}
+          hint={newGuardian ? "Escribe su DNI: sus datos y sus hijos se toman de HIS-MINSA." : undefined}
+        />
+      </div>
+      {newGuardian ? (
+        <GuardianUserForm onClose={onClose} onSaved={onSaved} />
+      ) : (
       <form onSubmit={submitWith(submit)} className="grid grid-cols-1 gap-4">
         <TextField label="Nombres y apellidos" name="full_name" required defaultValue={user?.full_name} placeholder="Ej. Rosa Quispe Llamocca" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -223,15 +242,6 @@ function UserFormModal({
             placeholder={user ? "Dejar vacío para no cambiarla" : "Mínimo 8 caracteres"}
           />
         </div>
-        <SelectField
-          label="Rol"
-          name="role_id"
-          required
-          defaultValue={roleId}
-          placeholder="Seleccionar rol"
-          onChange={setRoleId}
-          options={roles.map((r) => ({ value: r.id, label: sessionRoleLabels[r.name] }))}
-        />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <TextField label="DNI" name="dni" inputMode="numeric" maxLength={8} pattern="\d{8}" defaultValue={user?.dni} placeholder="8 dígitos" />
           <TextField label="Celular" name="phone" inputMode="tel" defaultValue={user?.phone} placeholder="9xx xxx xxx" />
@@ -288,6 +298,7 @@ function UserFormModal({
           {pending ? "Guardando..." : user ? "Guardar cambios" : "Crear usuario"}
         </button>
       </form>
+      )}
     </Modal>
   );
 }
