@@ -385,9 +385,9 @@ function GuardianFormModal({
                     name="account_password"
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     autoComplete="new-password"
-                    hint="Mínimo 6 caracteres. Entrégasela al padre."
+                    hint="Mínimo 8 caracteres. Entrégasela al padre."
                   />
                 </div>
               ) : (

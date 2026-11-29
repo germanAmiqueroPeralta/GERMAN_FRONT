@@ -4,12 +4,9 @@ import { createContext, useCallback, useContext, useMemo, useState } from "react
 import type { Session } from "@/lib/backend";
 import {
   createClaimAction,
-  deleteCatalogAction,
   deletePersonAction,
   saveChildAction,
-  savePackageAction,
   saveParentAction,
-  savePrestationAction,
   saveRecordAction,
   updateClaimAction,
 } from "@/lib/actions/sisnat";
@@ -39,8 +36,6 @@ type RegistroInput = {
   observaciones: string;
 };
 
-export type PaqueteInput = Pick<Modulo, "codigo" | "nombre" | "descripcion" | "edadMinDias" | "edadMaxDias">;
-export type PrestacionInput = Pick<Prestacion, "codigo" | "nombre" | "grupo" | "edadMinDias" | "edadMaxDias">;
 export type NinoInput = Omit<Nino, "id" | "activo" | "microRed"> & { padreIds: number[] };
 export type PadreInput = Omit<Padre, "id">;
 
@@ -58,11 +53,6 @@ type SisnatContext = {
   guardarRegistro: (input: RegistroInput) => Promise<boolean>;
   crearReclamo: (form: FormData) => Promise<boolean>;
   actualizarReclamo: (id: number, estado: EstadoReclamo, respuesta: string) => Promise<boolean>;
-  guardarPaquete: (input: PaqueteInput, editando?: string) => Promise<boolean>;
-  eliminarPaquete: (codigo: string) => Promise<boolean>;
-  reactivarPaquete: (codigo: string) => Promise<boolean>;
-  guardarPrestacion: (moduloCodigo: string, input: PrestacionInput, id?: number) => Promise<boolean>;
-  eliminarPrestacion: (id: number) => Promise<boolean>;
   guardarNino: (input: NinoInput, id?: number) => Promise<number | null>;
   eliminarNino: (id: number) => Promise<boolean>;
   guardarPadre: (input: PadreInput, id?: number) => Promise<boolean>;
@@ -75,8 +65,10 @@ export function SisnatProvider({ session, children }: { session: Session; childr
   const [seed] = useState(() => buildSeed(todayISO()));
   const [ninos, setNinos] = useState<Nino[]>(seed.ninos);
   const [padres, setPadres] = useState<Padre[]>(seed.padres);
-  const [modulos, setModulos] = useState<Modulo[]>(seed.modulos);
-  const [prestaciones, setPrestaciones] = useState<Prestacion[]>(seed.prestaciones);
+  // Copia de solo lectura para las vistas del prototipo que aún no usan la API (niños, fichas):
+  // el catálogo real se lee y se gestiona con `lib/actions/admin/catalog.ts` y `lib/actions/catalog.ts`.
+  const [modulos] = useState<Modulo[]>(seed.modulos);
+  const [prestaciones] = useState<Prestacion[]>(seed.prestaciones);
   const [registros, setRegistros] = useState<Registro[]>(seed.registros);
   const [reclamos, setReclamos] = useState<Reclamo[]>(seed.reclamos);
   const [auditoria, setAuditoria] = useState<Auditoria[]>(seed.auditoria);
@@ -192,92 +184,6 @@ export function SisnatProvider({ session, children }: { session: Session; childr
     [audit, notify, check],
   );
 
-  /* ───────────── Paquetes ───────────── */
-
-  const guardarPaquete = useCallback(
-    async (input: PaqueteInput, editando?: string) => {
-      if (!editando && modulos.some((m) => m.codigo === input.codigo)) return fail(`Ya existe un paquete con el código ${input.codigo}`);
-      if (!check(await savePackageAction(input))) return false;
-      setModulos((list) =>
-        editando
-          ? list.map((m) => (m.codigo === editando ? { ...m, ...input, codigo: editando } : m))
-          : [...list, { ...input, activo: true }],
-      );
-      audit(editando ? "ACTUALIZAR" : "CREAR", "paquetes", `${editando ?? input.codigo} · ${input.nombre}`);
-      notify(editando ? "Paquete actualizado" : "Paquete creado. Ahora agrega sus atenciones.");
-      return true;
-    },
-    [modulos, audit, notify, check, fail],
-  );
-
-  /** Elimina el paquete si no tiene atenciones registradas; si las tiene, solo lo desactiva. */
-  const eliminarPaquete = useCallback(
-    async (codigo: string) => {
-      if (!check(await deleteCatalogAction())) return false;
-      const ids = prestaciones.filter((p) => p.moduloCodigo === codigo).map((p) => p.id);
-      const usado = registros.some((r) => ids.includes(r.prestacionId));
-      if (usado) {
-        setModulos((list) => list.map((m) => (m.codigo === codigo ? { ...m, activo: false } : m)));
-        audit("DESACTIVAR", "paquetes", `${codigo} (tiene atenciones registradas)`);
-        notify("El paquete tiene atenciones registradas: se desactivó en lugar de eliminarse");
-      } else {
-        setModulos((list) => list.filter((m) => m.codigo !== codigo));
-        setPrestaciones((list) => list.filter((p) => p.moduloCodigo !== codigo));
-        audit("ELIMINAR", "paquetes", codigo);
-        notify("Paquete eliminado");
-      }
-      return true;
-    },
-    [prestaciones, registros, audit, notify, check],
-  );
-
-  const reactivarPaquete = useCallback(
-    async (codigo: string) => {
-      if (!check(await deleteCatalogAction())) return false;
-      setModulos((list) => list.map((m) => (m.codigo === codigo ? { ...m, activo: true } : m)));
-      audit("REACTIVAR", "paquetes", codigo);
-      notify("Paquete reactivado");
-      return true;
-    },
-    [audit, notify, check],
-  );
-
-  const guardarPrestacion = useCallback(
-    async (moduloCodigo: string, input: PrestacionInput, id?: number) => {
-      const delModulo = prestaciones.filter((p) => p.moduloCodigo === moduloCodigo);
-      if (delModulo.some((p) => p.codigo === input.codigo && p.id !== id))
-        return fail(`Ya existe una atención con el código ${input.codigo} en este paquete`);
-      if (!check(await savePrestationAction(input))) return false;
-      const grupoOrden =
-        delModulo.find((p) => p.grupo === input.grupo)?.grupoOrden ?? Math.max(0, ...delModulo.map((p) => p.grupoOrden)) + 1;
-      setPrestaciones((list) =>
-        id
-          ? list.map((p) => (p.id === id ? { ...p, ...input, grupoOrden } : p))
-          : [
-              ...list,
-              { id: nextId(list), moduloCodigo, ...input, grupoOrden, orden: Math.max(0, ...delModulo.map((p) => p.orden)) + 1 },
-            ],
-      );
-      audit(id ? "ACTUALIZAR" : "CREAR", "prestaciones", `${moduloCodigo} · ${input.nombre}`);
-      notify(id ? "Atención actualizada" : "Atención agregada al paquete");
-      return true;
-    },
-    [prestaciones, audit, notify, check, fail],
-  );
-
-  const eliminarPrestacion = useCallback(
-    async (id: number) => {
-      if (!check(await deleteCatalogAction())) return false;
-      const p = prestaciones.find((x) => x.id === id);
-      setPrestaciones((list) => list.filter((x) => x.id !== id));
-      setRegistros((list) => list.filter((r) => r.prestacionId !== id));
-      audit("ELIMINAR", "prestaciones", `${p?.moduloCodigo} · ${p?.nombre}`);
-      notify("Atención eliminada del paquete");
-      return true;
-    },
-    [prestaciones, audit, notify, check],
-  );
-
   /* ───────────── Niños ───────────── */
 
   const guardarNino = useCallback(
@@ -364,11 +270,6 @@ export function SisnatProvider({ session, children }: { session: Session; childr
     guardarRegistro,
     crearReclamo,
     actualizarReclamo,
-    guardarPaquete,
-    eliminarPaquete,
-    reactivarPaquete,
-    guardarPrestacion,
-    eliminarPrestacion,
     guardarNino,
     eliminarNino,
     guardarPadre,

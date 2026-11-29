@@ -67,17 +67,23 @@ export function useBackendQuery<T>(key: string, load: () => Promise<ApiResult<T>
 /**
  * Ejecuta una Server Action que modifica datos: muestra el mensaje del backend
  * (éxito o error) en el aviso flotante y devuelve el dato, o null si falló.
+ * `onError` recibe el mismo mensaje y el código HTTP, para mostrarlo también dentro del modal.
  */
 export function useBackendAction() {
   const { notify } = useSisnat();
   const expired = useSessionGuard();
 
   return useCallback(
-    async <T,>(action: Promise<ApiResult<T>>, successText?: string): Promise<T | null> => {
+    async <T,>(
+      action: Promise<ApiResult<T>>,
+      successText?: string,
+      onError?: (error: string, status: number) => void,
+    ): Promise<T | null> => {
       const result = await action;
       if (expired(result)) return null;
       if (!result.ok) {
         notify(result.error, "danger");
+        onError?.(result.error, result.status);
         return null;
       }
       notify(successText ?? (result.msg || "Cambios guardados"));

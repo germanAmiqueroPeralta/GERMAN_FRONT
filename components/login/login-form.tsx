@@ -31,7 +31,8 @@ export function LoginForm({ registration = false }: { registration?: boolean }) 
     }
     if (result?.mfaToken) setMfaToken(result.mfaToken);
     else setNotice(result?.error ?? "No se pudo iniciar sesión, intenta de nuevo");
-    if (result?.error?.includes("vencio")) setMfaToken(null);
+    // El mfa_token es de un solo uso: si ya se usó o venció, se vuelve a usuario y contraseña con el aviso.
+    if (result?.restart) setMfaToken(null);
     setPending(false);
   }
 

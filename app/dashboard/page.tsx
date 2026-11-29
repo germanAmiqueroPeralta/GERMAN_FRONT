@@ -4,6 +4,7 @@ import { BACKEND_URL, type BackendUser, type SessionRole } from "@/lib/backend";
 import { forwardedHeaders } from "@/lib/api/forwarded";
 import { DashboardClient } from "@/components/dashboard/dashboard-client";
 import { ROLE_COOKIE, SESSION_COOKIE } from "@/lib/cookie-names";
+import { hasNoTerritory } from "@/lib/dashboard/territory";
 
 async function loadSession() {
   const cookieStore = await cookies();
@@ -29,6 +30,7 @@ async function loadSession() {
     establishment: "Red de Salud Huamanga",
     mustChangePassword: Boolean((user as { must_change_password?: boolean }).must_change_password),
     mfaSetupRequired: Boolean((user as { mfa_setup_required?: boolean }).mfa_setup_required),
+    noTerritory: hasNoTerritory(role, user.region_ids),
   };
 }
 

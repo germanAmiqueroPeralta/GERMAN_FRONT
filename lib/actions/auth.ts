@@ -10,6 +10,7 @@ import {
   type SessionRole,
 } from "@/lib/backend";
 import type { LinkedChild, RegisterInput } from "@/lib/api/types";
+import { isMfaTokenRejected } from "@/lib/api/auth-errors";
 import { DEVICE_COOKIE, ROLE_COOKIE, SESSION_COOKIE } from "@/lib/cookie-names";
 
 const COOKIE_OPTIONS = {
@@ -25,8 +26,9 @@ const DEVICE_COOKIE_OPTIONS = { ...COOKIE_OPTIONS, maxAge: 400 * 24 * 60 * 60 };
 
 type LoginResult =
   | { ok: true; user: BackendUser; role: SessionRole }
-  | { ok: false; error: string; mfaToken?: undefined }
-  | { ok: false; mfaToken: string; error?: undefined };
+  /** `restart`: el mfa_token ya se usó o venció; hay que volver a pedir usuario y contraseña. */
+  | { ok: false; error: string; mfaToken?: undefined; restart?: boolean }
+  | { ok: false; mfaToken: string; error?: undefined; restart?: undefined };
 
 /**
  * Llama a /auth/login o /auth/login/mfa y guarda las cookies que devuelve el backend. Con
@@ -52,7 +54,9 @@ async function authenticate(path: string, payload: unknown): Promise<LoginResult
   if (!loginRes) return { ok: false, error: "No se pudo conectar con el servidor" };
   const loginBody = await loginRes.json().catch(() => null);
   if (!loginRes.ok) {
-    return { ok: false, error: loginBody?.msg ?? "Credenciales inválidas" };
+    const error: string = loginBody?.msg ?? "Credenciales inválidas";
+    if (path === "/auth/login/mfa" && isMfaTokenRejected(loginRes.status, error)) return { ok: false, error, restart: true };
+    return { ok: false, error };
   }
   if (loginBody?.data?.mfa_required) return { ok: false, mfaToken: String(loginBody.data.mfa_token) };
 
@@ -79,7 +83,10 @@ export async function loginAction(username: string, password: string): Promise<L
   return authenticate("/auth/login", { username, password });
 }
 
-/** Segundo paso: código de la app autenticadora o un código de respaldo. */
+/**
+ * Segundo paso: código de la app autenticadora o un código de respaldo. El mfa_token es de un
+ * solo uso: si ya se usó o venció, el resultado trae `restart` para volver al primer paso.
+ */
 export async function mfaLoginAction(mfaToken: string, code: string): Promise<LoginResult> {
   return authenticate("/auth/login/mfa", { mfa_token: mfaToken, code });
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Pencil, Plus, Save } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil, Plus, RotateCcw, Save } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
+import { useSisnat } from "@/hooks/use-sisnat";
 import {
   deleteCarePackage,
   deleteCareService,
@@ -10,9 +11,17 @@ import {
   saveCarePackage,
   saveCareService,
 } from "@/lib/actions/admin/catalog";
+import { loadManagedCatalog, setCarePackageActive } from "@/lib/actions/catalog";
 import type { CarePackage, CareService } from "@/lib/api/types";
 import { buttonClass, inputClass, secondaryButtonClass } from "@/lib/dashboard/cred";
 import { formatAge } from "@/lib/sisnat/dates";
+import {
+  DEFAULT_GROUP_NAME,
+  normalizeCode,
+  packageInputError,
+  serviceInputError,
+  splitByActive,
+} from "@/lib/sisnat/catalog-rules";
 import { EmptyRow, FilterBar, GroupRow, PageTitle, StatusBadge, Table, Td, Tr, groupBy } from "@/components/dashboard/shared";
 import { RowActions } from "@/components/dashboard/row-actions";
 import { AgeField, TextField, labelClass, submitWith, textareaClass } from "@/components/dashboard/forms";
@@ -21,25 +30,54 @@ import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
 
-const DEFAULT_GROUP = "DIRECT";
-
 export const ageRange = (min: number, max: number) => `${formatAge(min)} – ${formatAge(max)}`;
 
 const codeHint = "Solo mayúsculas, números y guion bajo (ej. CRED_RN).";
-const toCode = (form: FormData, name: string) => required(form, name).toUpperCase().replace(/[\s-]+/g, "_");
+const toCode = (form: FormData, name: string) => normalizeCode(required(form, name));
 const toInt = (form: FormData, name: string, fallback: number) => {
   const raw = required(form, name);
   return raw === "" ? fallback : Math.trunc(Number(raw));
 };
 
-function useCatalog() {
-  return useBackendQuery("catalog", loadCatalog);
+/**
+ * Catálogo desde la API. Quien gestiona (administrador) también recibe los paquetes desactivados
+ * para reactivarlos; el personal de salud solo lee los activos (`care_package.get`).
+ * La autorización la decide el backend; `manage` solo elige qué pedir y qué botones mostrar.
+ */
+function useCatalog(manage: boolean) {
+  return useBackendQuery(manage ? "catalog-managed" : "catalog", manage ? loadManagedCatalog : loadCatalog);
+}
+
+/** El rol viene de `/auth/me` (sesión del servidor); el backend vuelve a validar cada operación. */
+function useCanManage() {
+  return useSisnat().session.role === "admin";
+}
+
+function ReactivateButton({ pkg, onDone }: { pkg: CarePackage; onDone: () => void }) {
+  const run = useBackendAction();
+  const [pending, setPending] = useState(false);
+  return (
+    <button
+      className={`${secondaryButtonClass} h-9`}
+      disabled={pending}
+      onClick={async () => {
+        setPending(true);
+        const saved = await run(setCarePackageActive(pkg.id, true), `Paquete ${pkg.code} reactivado`);
+        setPending(false);
+        if (saved) onDone();
+      }}
+    >
+      <RotateCcw className="size-4" />
+      {pending ? "Reactivando..." : "Reactivar"}
+    </button>
+  );
 }
 
 /* ───────────── Paquetes ───────────── */
 
-export function CarePackagesView({ nav }: { nav: Nav }) {
-  const { data, loading, error, reload } = useCatalog();
+export function CarePackagesView({ nav, readOnly = false }: { nav: Nav; readOnly?: boolean }) {
+  const canManage = useCanManage() && !readOnly;
+  const { data, loading, error, reload } = useCatalog(canManage);
   const run = useBackendAction();
   const [q, setQ] = useState("");
   const [form, setForm] = useState<{ pkg?: CarePackage } | null>(null);
@@ -50,20 +88,30 @@ export function CarePackagesView({ nav }: { nav: Nav }) {
     data?.services.forEach((s) => count.set(s.package_id, (count.get(s.package_id) ?? 0) + 1));
     return count;
   }, [data]);
-  const rows = (data?.packages ?? []).filter((p) => matches(q, p.code, p.name, p.description));
+  const { active, inactive } = splitByActive(data?.packages ?? []);
+  const rows = active.filter((p) => matches(q, p.code, p.name, p.description));
   const { items, pager } = usePage(rows, q);
+  // El personal de salud no tiene la ficha de administración: abre la ficha de solo lectura por código.
+  const open = (p: CarePackage) =>
+    nav.go(canManage ? { name: "carePackage", packageId: p.id } : { name: "packageChoice", code: p.code });
 
   return (
     <>
       <PageTitle
         kicker="Catálogo SISNAT"
         title="Paquetes de atención"
-        subtitle="Cada paquete cubre un rango de edad y agrupa las prestaciones que el niño debe recibir."
+        subtitle={
+          canManage
+            ? "Cada paquete cubre un rango de edad y agrupa las prestaciones que el niño debe recibir."
+            : "Catálogo vigente (solo lectura): cada paquete cubre un rango de edad y agrupa sus prestaciones."
+        }
         action={
-          <button className={buttonClass} onClick={() => setForm({})} disabled={!data}>
-            <Plus className="size-4" />
-            Nuevo paquete
-          </button>
+          canManage && (
+            <button className={buttonClass} onClick={() => setForm({})} disabled={!data}>
+              <Plus className="size-4" />
+              Nuevo paquete
+            </button>
+          )
         }
       />
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
@@ -78,7 +126,7 @@ export function CarePackagesView({ nav }: { nav: Nav }) {
               return (
                 <Tr key={p.id}>
                   <Td>
-                    <button className="text-left hover:underline" onClick={() => nav.go({ name: "carePackage", packageId: p.id })}>
+                    <button className="text-left hover:underline" onClick={() => open(p)}>
                       <p className="font-semibold">{p.name}</p>
                       <p className="font-mono text-xs text-muted-foreground">{p.code}</p>
                     </button>
@@ -99,11 +147,12 @@ export function CarePackagesView({ nav }: { nav: Nav }) {
                     )}
                   </Td>
                   <Td>
-                    <RowActions label={p.name} onEdit={() => setForm({ pkg: p })} onDelete={() => setRemove(p)}>
-                      <button
-                        className={`${secondaryButtonClass} h-9`}
-                        onClick={() => nav.go({ name: "carePackage", packageId: p.id })}
-                      >
+                    <RowActions
+                      label={p.name}
+                      onEdit={canManage ? () => setForm({ pkg: p }) : undefined}
+                      onDelete={canManage ? () => setRemove(p) : undefined}
+                    >
+                      <button className={`${secondaryButtonClass} h-9`} onClick={() => open(p)}>
                         Prestaciones
                         <ArrowRight className="size-4" />
                       </button>
@@ -114,11 +163,39 @@ export function CarePackagesView({ nav }: { nav: Nav }) {
             })
           ) : (
             <EmptyRow colSpan={5}>
-              {q ? "No hay paquetes para esta búsqueda." : "Aún no hay paquetes. Crea el primero."}
+              {q
+                ? "No hay paquetes para esta búsqueda."
+                : canManage
+                  ? "Aún no hay paquetes. Crea el primero."
+                  : "Aún no hay paquetes."}
             </EmptyRow>
           )}
         </Table>
         <Pagination pager={pager} label="paquetes" />
+
+        {canManage && inactive.length > 0 && (
+          <section className="mt-8">
+            <h2 className="mb-1 text-sm font-semibold text-muted-foreground">Paquetes desactivados ({inactive.length})</h2>
+            <p className="mb-3 text-xs text-muted-foreground">
+              No aparecen en el seguimiento ni en el portal. Reactívalos para volver a usarlos.
+            </p>
+            <ul className="divide-y divide-border rounded-xl border border-dashed border-border bg-card">
+              {inactive.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] font-bold text-muted-foreground">
+                    {p.code}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
+                  <span className="text-xs text-muted-foreground">{ageRange(p.min_age_days, p.max_age_days)}</span>
+                  <button className={`${secondaryButtonClass} h-9`} onClick={() => open(p)}>
+                    Ver
+                  </button>
+                  <ReactivateButton pkg={p} onDone={reload} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </LoadState>
 
       {form && (
@@ -164,21 +241,23 @@ function PackageFormModal({
   const run = useBackendAction();
   const [pending, setPending] = useState(false);
 
+  const { notify } = useSisnat();
+
   async function submit(form: FormData) {
+    const input = {
+      code: toCode(form, "code"),
+      name: required(form, "name"),
+      description: optional(form, "description"),
+      min_age_days: toInt(form, "min_age_days", 0),
+      max_age_days: toInt(form, "max_age_days", 0),
+      at_risk_newborn_only: form.get("at_risk_newborn_only") === "on",
+      sort_order: toInt(form, "sort_order", 1),
+    };
+    const invalid = packageInputError(input);
+    if (invalid) return notify(invalid, "danger");
     setPending(true);
     const saved = await run(
-      saveCarePackage(
-        {
-          code: toCode(form, "code"),
-          name: required(form, "name"),
-          description: optional(form, "description"),
-          min_age_days: toInt(form, "min_age_days", 0),
-          max_age_days: toInt(form, "max_age_days", 0),
-          at_risk_newborn_only: form.get("at_risk_newborn_only") === "on",
-          sort_order: toInt(form, "sort_order", 1),
-        },
-        pkg?.id,
-      ),
+      saveCarePackage(input, pkg?.id),
       pkg ? "Paquete actualizado" : "Paquete creado. Ahora agrega sus prestaciones.",
     );
     setPending(false);
@@ -229,13 +308,35 @@ function PackageFormModal({
 /* ───────────── Ficha del paquete (con sus prestaciones) ───────────── */
 
 export function CarePackageDetailView({ nav, packageId }: { nav: Nav; packageId: string }) {
-  const { data, loading, error, reload } = useCatalog();
+  return <PackageDetail nav={nav} find={(p) => p.id === packageId} />;
+}
+
+/**
+ * Ficha de un paquete buscada por código (vistas `packageChoice`, `modulePrestations` y
+ * `packageConfig`). Con `readOnly` (personal de salud) no muestra acciones de edición.
+ */
+export function CatalogPackageByCodeView({ nav, code, readOnly = false }: { nav?: Nav; code: string; readOnly?: boolean }) {
+  return <PackageDetail nav={nav} find={(p) => p.code === code} readOnly={readOnly} />;
+}
+
+function PackageDetail({
+  nav,
+  find,
+  readOnly = false,
+}: {
+  nav?: Nav;
+  find: (pkg: CarePackage) => boolean;
+  readOnly?: boolean;
+}) {
+  const canManage = useCanManage() && !readOnly;
+  const { data, loading, error, reload } = useCatalog(canManage);
   const run = useBackendAction();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<{ service?: CareService } | null>(null);
   const [remove, setRemove] = useState<CareService | null>(null);
 
-  const pkg = data?.packages.find((p) => p.id === packageId);
+  const pkg = data?.packages.find(find);
+  const packageId = pkg?.id;
   const services = useMemo(
     () =>
       (data?.services ?? [])
@@ -247,7 +348,7 @@ export function CarePackageDetailView({ nav, packageId }: { nav: Nav; packageId:
   const groups = groupBy(pageServices, (s) => s.group_name);
   const groupNames = [...new Set(services.map((s) => s.group_name))];
   const total = services.length;
-  const back = (
+  const back = nav && (
     <button className={secondaryButtonClass} onClick={() => nav.go({ name: "packages" })}>
       <ArrowLeft className="size-4" />
       Volver a paquetes
@@ -265,7 +366,18 @@ export function CarePackageDetailView({ nav, packageId }: { nav: Nav; packageId:
         pkg &&
         data && (
           <>
-            <PageTitle kicker="Paquete de atención" title={pkg.name} subtitle={pkg.description ?? undefined} action={back} />
+            <PageTitle
+              kicker={canManage ? "Paquete de atención" : "Paquete de atención · solo lectura"}
+              title={pkg.name}
+              subtitle={pkg.description ?? undefined}
+              action={back}
+            />
+            {!pkg.active && (
+              <div className="mb-5 flex flex-wrap items-center gap-3">
+                <StatusBadge tone="muted">Paquete desactivado: no aparece en el seguimiento</StatusBadge>
+                {canManage && <ReactivateButton pkg={pkg} onDone={reload} />}
+              </div>
+            )}
 
             <section className="mb-6 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-xl border border-border bg-card p-5 text-sm">
               <span>
@@ -280,18 +392,27 @@ export function CarePackageDetailView({ nav, packageId }: { nav: Nav; packageId:
                 <span className="block text-xs text-muted-foreground">Aplica a</span>
                 {pkg.at_risk_newborn_only ? "Solo recién nacidos en riesgo" : "Todos los niños"}
               </span>
-              <button className={`${secondaryButtonClass} ml-auto`} onClick={() => setEditing(true)}>
-                <Pencil className="size-4" />
-                Editar paquete
-              </button>
+              {canManage && (
+                <button className={`${secondaryButtonClass} ml-auto`} onClick={() => setEditing(true)}>
+                  <Pencil className="size-4" />
+                  Editar paquete
+                </button>
+              )}
             </section>
 
             <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <h2 className="text-lg font-semibold">Prestaciones ({total})</h2>
-              <button className={buttonClass} onClick={() => setForm({})}>
-                <Plus className="size-4" />
-                Nueva prestación
-              </button>
+              {canManage && (
+                <button
+                  className={buttonClass}
+                  onClick={() => setForm({})}
+                  disabled={!pkg.active}
+                  title={pkg.active ? undefined : "Reactiva el paquete para agregarle prestaciones"}
+                >
+                  <Plus className="size-4" />
+                  Nueva prestación
+                </button>
+              )}
             </div>
             <Table head={["Prestación", "Edad", "Intervalo mínimo", "Orden", ""]} minWidth={820}>
               {total ? (
@@ -311,7 +432,9 @@ export function CarePackageDetailView({ nav, packageId }: { nav: Nav; packageId:
                         {s.group_order}.{s.sort_order}
                       </Td>
                       <Td>
-                        <RowActions label={s.name} onEdit={() => setForm({ service: s })} onDelete={() => setRemove(s)} />
+                        {canManage && (
+                          <RowActions label={s.name} onEdit={() => setForm({ service: s })} onDelete={() => setRemove(s)} />
+                        )}
                       </Td>
                     </Tr>
                   )),
@@ -372,25 +495,26 @@ function ServiceFormModal({
   onSaved: () => void;
 }) {
   const run = useBackendAction();
+  const { notify } = useSisnat();
   const [pending, setPending] = useState(false);
 
   async function submit(form: FormData) {
+    const input = {
+      package_id: required(form, "package_id") || (pkg?.id ?? ""),
+      code: toCode(form, "code"),
+      name: required(form, "name"),
+      group_name: required(form, "group_name") || DEFAULT_GROUP_NAME,
+      group_order: toInt(form, "group_order", 1),
+      sort_order: toInt(form, "sort_order", 1),
+      min_age_days: toInt(form, "min_age_days", 0),
+      max_age_days: toInt(form, "max_age_days", 0),
+      min_interval_days: toInt(form, "min_interval_days", 0),
+    };
+    const invalid = serviceInputError(input, packages.find((p) => p.id === input.package_id));
+    if (invalid) return notify(invalid, "danger");
     setPending(true);
     const saved = await run(
-      saveCareService(
-        {
-          package_id: required(form, "package_id") || (pkg?.id ?? ""),
-          code: toCode(form, "code"),
-          name: required(form, "name"),
-          group_name: required(form, "group_name") || DEFAULT_GROUP,
-          group_order: toInt(form, "group_order", 1),
-          sort_order: toInt(form, "sort_order", 1),
-          min_age_days: toInt(form, "min_age_days", 0),
-          max_age_days: toInt(form, "max_age_days", 0),
-          min_interval_days: toInt(form, "min_interval_days", 0),
-        },
-        service?.id,
-      ),
+      saveCareService(input, service?.id),
       service ? "Prestación actualizada" : "Prestación creada",
     );
     setPending(false);
@@ -415,7 +539,7 @@ function ServiceFormModal({
               label="Grupo"
               name="group_name"
               defaultValue={service?.group_name ?? groups[0]}
-              placeholder={DEFAULT_GROUP}
+              placeholder={DEFAULT_GROUP_NAME}
               list="care-service-groups"
               hint="Encabezado bajo el que aparece (ej. Vacunas, Controles CRED)."
             />
@@ -438,7 +562,7 @@ function ServiceFormModal({
             type="number"
             min={0}
             defaultValue={service?.min_interval_days ?? 0}
-            hint="Días desde la prestación anterior."
+            hint="Se guarda como referencia; aún no lo aplica ninguna regla."
           />
           <TextField label="Orden en el grupo" name="sort_order" type="number" min={1} defaultValue={service?.sort_order ?? 1} />
           {(service || !pkg) && (
@@ -448,7 +572,9 @@ function ServiceFormModal({
               required
               placeholder="Seleccionar paquete"
               defaultValue={service?.package_id}
-              options={packages.map((p) => ({ value: p.id, label: p.name }))}
+              options={packages
+                .filter((p) => p.active || p.id === service?.package_id)
+                .map((p) => ({ value: p.id, label: p.active ? p.name : `${p.name} (desactivado)` }))}
             />
           )}
         </div>
@@ -464,7 +590,7 @@ function ServiceFormModal({
 /* ───────────── Prestaciones (todas) ───────────── */
 
 export function CareServicesView({ nav }: { nav: Nav }) {
-  const { data, loading, error, reload } = useCatalog();
+  const { data, loading, error, reload } = useCatalog(false);
   const run = useBackendAction();
   const [q, setQ] = useState("");
   const [packageFilter, setPackageFilter] = useState("");

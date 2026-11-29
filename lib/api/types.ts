@@ -155,7 +155,14 @@ export type AuditAction =
   | "LOGIN_FAILED"
   | "LOGOUT"
   | "PASSWORD_CHANGED"
-  | "ACCOUNT_LOCKED";
+  | "ACCOUNT_LOCKED"
+  | "MFA_ENABLED"
+  | "MFA_DISABLED"
+  | "MFA_RESET"
+  | "MFA_FAILED"
+  | "SESSION_IDLE"
+  | "SESSION_REVOKED"
+  | "ACCESS_DENIED";
 
 /** Resultado de GET /audit-logs/verify (cadena de hashes de la auditoría). */
 export type AuditChainCheck = {

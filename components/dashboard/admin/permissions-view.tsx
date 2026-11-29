@@ -20,6 +20,7 @@ export function PermissionsView() {
   const [q, setQ] = useState("");
   const [form, setForm] = useState<{ permission?: Permission } | null>(null);
   const [remove, setRemove] = useState<Permission | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const rows = (data ?? [])
     .filter((p) => matches(q, p.code, p.description, moduleLabel(p.code)))
@@ -62,7 +63,14 @@ export function PermissionsView() {
                   </Td>
                   <Td>{p.description ?? "—"}</Td>
                   <Td>
-                    <RowActions label={p.code} onEdit={() => setForm({ permission: p })} onDelete={() => setRemove(p)} />
+                    <RowActions
+                      label={p.code}
+                      onEdit={() => setForm({ permission: p })}
+                      onDelete={() => {
+                        setRemoveError(null);
+                        setRemove(p);
+                      }}
+                    />
                   </Td>
                 </Tr>
               )),
@@ -80,12 +88,16 @@ export function PermissionsView() {
           title="Eliminar permiso"
           message={
             <>
-              Se eliminará <b className="font-mono">{remove.code}</b> y todos los roles lo perderán. Si el sistema lo usa,
-              esa pantalla quedará bloqueada hasta volver a ejecutar el seed del backend.
+              Se eliminará <b className="font-mono">{remove.code}</b>. Si está asignado a algún rol no se podrá eliminar:
+              quítalo antes desde Roles. Si el sistema lo usa, esa pantalla quedará bloqueada hasta volver a ejecutar el
+              seed del backend.
+              {/* 409: asignado a roles; 403: no tienes ese permiso. Se muestra el mensaje del backend. */}
+              {removeError && <span className="mt-2 block font-medium text-destructive">{removeError}</span>}
             </>
           }
           onConfirm={async () => {
-            const ok = await run(deletePermission(remove.id));
+            setRemoveError(null);
+            const ok = await run(deletePermission(remove.id), undefined, setRemoveError);
             if (ok) reload();
             return ok !== null;
           }}
@@ -107,12 +119,16 @@ function PermissionFormModal({
 }) {
   const run = useBackendAction();
   const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   async function submit(form: FormData) {
     setPending(true);
+    setFormError(null);
+    // 403 (editar un permiso que no tienes) o 409 (código repetido): se muestra el mensaje del backend.
     const saved = await run(
       savePermission({ code: required(form, "code"), description: optional(form, "description") }, permission?.id),
       permission ? "Permiso actualizado" : "Permiso creado",
+      setFormError,
     );
     setPending(false);
     if (saved) {
@@ -134,6 +150,11 @@ function PermissionFormModal({
           hint="Minúsculas: módulo.acción, por ejemplo claim.get o claim.get:own"
         />
         <TextField label="Descripción" name="description" defaultValue={permission?.description} placeholder="Ej. Ver sus propios reclamos" />
+        {formError && (
+          <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+            {formError}
+          </p>
+        )}
         <button className={buttonClass} type="submit" disabled={pending}>
           <Save className="size-4" />
           {pending ? "Guardando..." : permission ? "Guardar cambios" : "Crear permiso"}
