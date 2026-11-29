@@ -1,18 +1,19 @@
 "use client";
 
-import { Lock, Plus, Save } from "lucide-react";
+import { KeyRound, Lock, Plus, Save } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSisnat } from "@/hooks/use-sisnat";
 import { useBackendAction, useBackendQuery } from "@/hooks/use-backend";
 import { deleteUser, loadUsersPage, saveUser } from "@/lib/actions/admin/security";
 import type { Region, Role, User, UserInput } from "@/lib/api/types";
-import { buttonClass, inputClass, sessionRoleLabels } from "@/lib/dashboard/cred";
+import { buttonClass, inputClass, secondaryButtonClass, sessionRoleLabels } from "@/lib/dashboard/cred";
 import { EmptyRow, FilterBar, PageTitle, PersonCell, StatusBadge, Table, Td, Tr } from "@/components/dashboard/shared";
 import { RowActions } from "@/components/dashboard/row-actions";
 import { resetUserMfaAction } from "@/lib/actions/account";
 import { TextField, labelClass, submitWith } from "@/components/dashboard/forms";
 import { LoadState, Pagination, SearchField, SelectField, matches, optional, required, usePage } from "@/components/dashboard/admin/common";
 import { GuardianUserForm } from "@/components/dashboard/admin/guardian-user-form";
+import { ChangePasswordModal } from "@/components/dashboard/change-password-modal";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 
@@ -24,6 +25,7 @@ export function UsersView() {
   const [roleFilter, setRoleFilter] = useState("");
   const [form, setForm] = useState<{ user?: User } | null>(null);
   const [remove, setRemove] = useState<User | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const roleById = useMemo(() => new Map(data?.roles.map((r) => [r.id, r]) ?? []), [data]);
   const regionById = useMemo(() => new Map(data?.regions.map((r) => [r.id, r]) ?? []), [data]);
@@ -137,10 +139,16 @@ export function UsersView() {
           user={form.user}
           roles={data.roles}
           regions={data.regions}
+          self={form.user?.id === session.id}
+          onChangePassword={() => {
+            setForm(null);
+            setChangingPassword(true);
+          }}
           onClose={() => setForm(null)}
           onSaved={reload}
         />
       )}
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
       {remove && (
         <ConfirmModal
           title="Desactivar usuario"
@@ -166,17 +174,23 @@ function UserFormModal({
   user,
   roles,
   regions,
+  self = false,
+  onChangePassword,
   onClose,
   onSaved,
 }: {
   user?: User;
   roles: Role[];
   regions: Region[];
+  /** Editando la propia cuenta: la contraseña propia solo se cambia en «Cambiar contraseña» (pide la actual). */
+  self?: boolean;
+  onChangePassword: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const run = useBackendAction();
   const [pending, setPending] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [roleId, setRoleId] = useState(user?.role_id ?? "");
   const [regionIds, setRegionIds] = useState<string[]>(user?.region_ids ?? []);
   const [blocked, setBlocked] = useState(user?.blocked ?? false);
@@ -186,7 +200,8 @@ function UserFormModal({
   const newGuardian = !user && roleName === "guardian";
 
   async function submit(form: FormData) {
-    const password = required(form, "password");
+    // PUT /users/{id} rechaza (400) que un usuario cambie su propia contraseña: aquí no se envía.
+    const password = self ? "" : required(form, "password");
     const input: UserInput = {
       username: required(form, "username"),
       role_id: roleId,
@@ -199,7 +214,8 @@ function UserFormModal({
       ...(user ? { blocked, blocked_reason: blocked ? optional(form, "blocked_reason") : null } : {}),
     };
     setPending(true);
-    const saved = await run(saveUser(input, user?.id), user ? "Usuario actualizado" : "Usuario creado");
+    setFormError(null);
+    const saved = await run(saveUser(input, user?.id), user ? "Usuario actualizado" : "Usuario creado", setFormError);
     setPending(false);
     if (saved) {
       onSaved();
@@ -232,15 +248,26 @@ function UserFormModal({
         <TextField label="Nombres y apellidos" name="full_name" required defaultValue={user?.full_name} placeholder="Ej. Rosa Quispe Llamocca" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="Usuario" name="username" required defaultValue={user?.username} autoComplete="off" placeholder="Ej. rquispe" />
-          <TextField
-            label="Contraseña"
-            name="password"
-            type="password"
-            required={!user}
-            minLength={8}
-            autoComplete="new-password"
-            placeholder={user ? "Dejar vacío para no cambiarla" : "Mínimo 8 caracteres"}
-          />
+          {self ? (
+            <div className="grid gap-1.5 text-sm">
+              <span className="font-medium">Contraseña</span>
+              <button type="button" className={secondaryButtonClass} onClick={onChangePassword}>
+                <KeyRound className="size-4" />
+                Cambiar mi contraseña
+              </button>
+              <span className="text-xs text-muted-foreground">Tu propia contraseña se cambia aquí: te pedirá la actual.</span>
+            </div>
+          ) : (
+            <TextField
+              label="Contraseña"
+              name="password"
+              type="password"
+              required={!user}
+              minLength={8}
+              autoComplete="new-password"
+              placeholder={user ? "Dejar vacío para no cambiarla" : "Mínimo 8 caracteres"}
+            />
+          )}
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <TextField label="DNI" name="dni" inputMode="numeric" maxLength={8} pattern="\d{8}" defaultValue={user?.dni} placeholder="8 dígitos" />
@@ -293,6 +320,11 @@ function UserFormModal({
           </div>
         )}
 
+        {formError && (
+          <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+            {formError}
+          </p>
+        )}
         <button className={buttonClass} type="submit" disabled={pending}>
           <Save className="size-4" />
           {pending ? "Guardando..." : user ? "Guardar cambios" : "Crear usuario"}

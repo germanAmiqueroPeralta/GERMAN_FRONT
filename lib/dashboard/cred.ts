@@ -112,6 +112,7 @@ const staffNav: NavEntry[] = [
   { label: "Padres", icon: Contact, view: { name: "guardians" } },
   { label: "Niños", icon: Baby, view: { name: "children" } },
   { label: "Controles", icon: ClipboardCheck, view: { name: "controls" } },
+  { label: "Paquetes", icon: LayoutGrid, view: { name: "packages" } },
   { label: "Reclamos", icon: FileWarning, view: { name: "claims" } },
 ];
 

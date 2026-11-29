@@ -14,6 +14,7 @@ export type BackendUser = {
   email: string | null;
   active: boolean;
   blocked: boolean;
+  region_ids?: string[];
 };
 
 export type Session = {
@@ -25,6 +26,8 @@ export type Session = {
   mustChangePassword?: boolean;
   /** El rol exige verificación en dos pasos y aún no está activa. */
   mfaSetupRequired?: boolean;
+  /** Coordinador sin micro redes asignadas: el backend no le muestra datos y el panel muestra un aviso (spec 007). */
+  noTerritory?: boolean;
 };
 
 /** Busca una cookie entre los `Set-Cookie` de la respuesta del backend (usar `headers.getSetCookie()`). */

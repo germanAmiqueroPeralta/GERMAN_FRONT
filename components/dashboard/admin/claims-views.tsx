@@ -24,6 +24,7 @@ import {
   type ClaimStatus,
   type HealthFacility,
 } from "@/lib/api/types";
+import { isClosedClaim, reviewStatusOptions } from "@/lib/dashboard/claims";
 import { buttonClass, inputClass, secondaryButtonClass, type Tone } from "@/lib/dashboard/cred";
 import { formatDate, todayISO } from "@/lib/sisnat/dates";
 import { EmptyRow, FilterBar, PageTitle, PersonCell, StatusBadge, Table, Td, Tr } from "@/components/dashboard/shared";
@@ -42,7 +43,7 @@ const statusTone: Record<ClaimStatus, Tone> = {
   rejected: "danger",
 };
 
-const closed = (status: ClaimStatus) => status === "resolved" || status === "rejected";
+const closed = isClosedClaim;
 
 const formatBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
@@ -307,6 +308,8 @@ export function AdminClaimDetailView({ nav, claimId }: { nav: Nav; claimId: stri
   const facility = claim.health_facility_id ? data.facilities.find((f) => f.id === claim.health_facility_id) : undefined;
   const canUpload = !closed(claim.status) && evidences.length < MAX_EVIDENCES;
 
+  // Envía solo estado y respuesta (nunca `message`); los errores del backend (p. ej. transición no
+  // permitida) se muestran con su mensaje vía useBackendAction.
   async function review(form: FormData) {
     setPending(true);
     const saved = await run(
@@ -441,24 +444,35 @@ export function AdminClaimDetailView({ nav, claimId }: { nav: Nav; claimId: stri
 
         <section className="grid content-start gap-4 rounded-xl border border-border bg-card p-5 text-sm">
           <h2 className="text-base font-semibold">Revisión</h2>
-          <form key={claim.updated_at} onSubmit={submitWith(review)} className="grid gap-4">
-            <SelectField
-              label="Estado"
-              name="status"
-              required
-              defaultValue={claim.status}
-              options={(Object.keys(claimStatusLabels) as ClaimStatus[]).map((s) => ({ value: s, label: claimStatusLabels[s] }))}
-              hint="Para resolver o rechazar hace falta una respuesta."
-            />
-            <label className={labelClass}>
-              Respuesta al padre
-              <textarea name="response" rows={5} defaultValue={claim.response ?? ""} className={textareaClass} />
-            </label>
-            <button className={buttonClass} type="submit" disabled={pending}>
-              <Save className="size-4" />
-              {pending ? "Guardando..." : "Guardar revisión"}
-            </button>
-          </form>
+          {closed(claim.status) ? (
+            // Resuelto y rechazado son finales (spec 005, FR-012): solo se muestra la respuesta.
+            <div className="grid gap-2">
+              <p className="text-muted-foreground">El reclamo está cerrado: no se puede reabrir ni cambiar la respuesta.</p>
+              <Field label="Respuesta al padre">
+                <p className="whitespace-pre-wrap">{claim.response ?? "—"}</p>
+              </Field>
+            </div>
+          ) : (
+            <form key={claim.updated_at} onSubmit={submitWith(review)} className="grid gap-4">
+              {/* Solo el estado actual y los siguientes válidos; el mensaje del padre no se edita. */}
+              <SelectField
+                label="Estado"
+                name="status"
+                required
+                defaultValue={claim.status}
+                options={reviewStatusOptions(claim.status).map((s) => ({ value: s, label: claimStatusLabels[s] }))}
+                hint="Para resolver o rechazar hace falta una respuesta. Un reclamo resuelto o rechazado ya no se reabre."
+              />
+              <label className={labelClass}>
+                Respuesta al padre
+                <textarea name="response" rows={5} defaultValue={claim.response ?? ""} className={textareaClass} />
+              </label>
+              <button className={buttonClass} type="submit" disabled={pending}>
+                <Save className="size-4" />
+                {pending ? "Guardando..." : "Guardar revisión"}
+              </button>
+            </form>
+          )}
           {claim.reviewed_at && (
             <p className="text-xs text-muted-foreground">
               Última revisión: {reviewer?.full_name ?? "—"}, {formatDate(claim.reviewed_at)}

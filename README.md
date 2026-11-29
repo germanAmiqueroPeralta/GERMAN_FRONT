@@ -4,12 +4,12 @@ Frontend en **Next.js 16** + React 19 + Tailwind 4.
 
 ## Seguridad (OWASP ASVS 5.0 nivel 2)
 
-La matriz del sistema completo está en `../SICNA-backend/ASVS.md`. Del lado del front están la CSP con nonce (`proxy.ts`, `lib/csp.ts`), las cookies `__Host-` (`lib/cookie-names.ts`), `Clear-Site-Data` al salir y la reautenticación con contraseña para configurar el MFA y cerrar sesiones (`components/dashboard/account-security.tsx`). El rol nunca se toma de la cookie `session_role`. El CI genera un SBOM CycloneDX.
+La matriz del sistema completo está en `../srs-back/ASVS.md` (repositorio GERMAN_BACK). Del lado del front están la CSP con nonce (`proxy.ts`, `lib/csp.ts`), las cookies `__Host-` (`lib/cookie-names.ts`), `Clear-Site-Data` al salir y la reautenticación con contraseña para configurar el MFA y cerrar sesiones (`components/dashboard/account-security.tsx`). El rol nunca se toma de la cookie `session_role`. El CI genera un SBOM CycloneDX.
 
 ## Requisitos
 
-- [bun](https://bun.sh) 1.3 o superior
-- El backend corriendo (ver `../SICNA-backend/README.md`)
+- [bun](https://bun.sh) 1.3.14 (la versión fijada en `packageManager` de `package.json`). La imagen Docker compila con `oven/bun:1.4.4` sobre `node:24.22.2`
+- El backend corriendo (ver `../srs-back/README.md`)
 
 ## 1. Configurar el `.env`
 

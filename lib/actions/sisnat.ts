@@ -71,53 +71,8 @@ export async function updateClaimAction(input: { estado: EstadoReclamo; respuest
   return { ok: true };
 }
 
-/* ───────────── Catálogo: paquetes y atenciones (solo administrador) ───────────── */
-
-const CODE_RE = /^[A-Z0-9_]{2,20}$/;
-
-function rangoInvalido(min: number, max: number) {
-  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max < 0) return "Las edades deben ser días enteros positivos";
-  if (min > max) return "La edad mínima no puede ser mayor que la máxima";
-  return null;
-}
-
-export async function savePackageAction(input: {
-  codigo: string;
-  nombre: string;
-  descripcion: string;
-  edadMinDias: number;
-  edadMaxDias: number;
-}): Promise<Result> {
-  await delay();
-  const denied = await requireRole(["admin"]);
-  if (denied) return { ok: false, error: denied };
-  if (!CODE_RE.test(input.codigo)) return { ok: false, error: "Código inválido: use MAYÚSCULAS, números o _ (2 a 20)" };
-  if (!input.nombre.trim()) return { ok: false, error: "El nombre del paquete es obligatorio" };
-  const rango = rangoInvalido(input.edadMinDias, input.edadMaxDias);
-  return rango ? { ok: false, error: rango } : { ok: true };
-}
-
-export async function savePrestationAction(input: {
-  codigo: string;
-  nombre: string;
-  grupo: string;
-  edadMinDias: number;
-  edadMaxDias: number;
-}): Promise<Result> {
-  await delay();
-  const denied = await requireRole(["admin"]);
-  if (denied) return { ok: false, error: denied };
-  if (!CODE_RE.test(input.codigo)) return { ok: false, error: "Código inválido: use MAYÚSCULAS, números o _ (2 a 20)" };
-  if (!input.nombre.trim() || !input.grupo.trim()) return { ok: false, error: "Nombre y grupo son obligatorios" };
-  const rango = rangoInvalido(input.edadMinDias, input.edadMaxDias);
-  return rango ? { ok: false, error: rango } : { ok: true };
-}
-
-export async function deleteCatalogAction(): Promise<Result> {
-  await delay();
-  const denied = await requireRole(["admin"]);
-  return denied ? { ok: false, error: denied } : { ok: true };
-}
+/* El catálogo (paquetes y prestaciones) ya no se simula aquí: usa la API real con
+ * `lib/actions/admin/catalog.ts` y `lib/actions/catalog.ts` (mismas reglas que el backend). */
 
 /* ───────────── Niños y padres ───────────── */
 

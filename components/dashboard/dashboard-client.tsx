@@ -38,6 +38,7 @@ import { TrackingSearchView } from "@/components/dashboard/admin/tracking-view";
 import { AlertsView } from "@/components/dashboard/admin/security-views";
 import { useBackendQuery } from "@/hooks/use-backend";
 import { loadOpenAlertCount } from "@/lib/actions/admin/audit";
+import { NO_TERRITORY_MESSAGE } from "@/lib/dashboard/territory";
 
 export function DashboardClient({ session }: { session: Session }) {
   return (
@@ -94,6 +95,15 @@ function DashboardShell() {
       <div className="lg:pl-64">
         <Header onOpenMobile={() => setMobile(true)} />
         <main className="mx-auto max-w-7xl p-5 pt-20 md:p-8 md:pt-20 lg:pt-8">
+          {session.noTerritory && (
+            <div
+              role="alert"
+              className="mb-5 flex items-start gap-2 rounded-lg border border-destructive/30 bg-card p-4 text-sm text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>{NO_TERRITORY_MESSAGE}</span>
+            </div>
+          )}
           <CurrentView view={nav.view} nav={nav} />
         </main>
       </div>

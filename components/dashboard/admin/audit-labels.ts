@@ -31,6 +31,13 @@ export const actionLabels: Record<AuditAction, { label: string; tone: Tone }> = 
   LOGOUT: { label: "Cerró sesión", tone: "default" },
   PASSWORD_CHANGED: { label: "Cambió contraseña", tone: "default" },
   ACCOUNT_LOCKED: { label: "Cuenta bloqueada", tone: "danger" },
+  MFA_ENABLED: { label: "MFA activado", tone: "good" },
+  MFA_DISABLED: { label: "MFA desactivado", tone: "warn" },
+  MFA_RESET: { label: "MFA restablecido", tone: "warn" },
+  MFA_FAILED: { label: "Código MFA fallido", tone: "warn" },
+  SESSION_IDLE: { label: "Sesión expirada por inactividad", tone: "default" },
+  SESSION_REVOKED: { label: "Sesión cerrada", tone: "default" },
+  ACCESS_DENIED: { label: "Acceso denegado", tone: "danger" },
 };
 
 export const revokedReasonLabels: Record<string, string> = {
