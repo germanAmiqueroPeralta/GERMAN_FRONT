@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { CLEAR_SITE_DATA, ROLE_COOKIE, SESSION_COOKIE } from "@/lib/cookie-names";
+import { CLEAR_SITE_DATA, clearSessionCookies } from "@/lib/cookie-names";
 
 /**
  * La sesión dejó de valer en el backend (cerrada, vencida o dispositivo bloqueado) pero la
@@ -9,8 +9,7 @@ import { CLEAR_SITE_DATA, ROLE_COOKIE, SESSION_COOKIE } from "@/lib/cookie-names
  */
 export async function GET() {
   const cookieStore = await cookies();
-  cookieStore.delete(SESSION_COOKIE);
-  cookieStore.delete(ROLE_COOKIE);
+  clearSessionCookies(cookieStore);
   // Redirección relativa: el navegador se queda en el mismo host por el que entró. Con
   // `new URL("/login", request.url)` el servidor de desarrollo arma la URL con "localhost"
   // aunque se haya entrado por 127.0.0.1, y en otro host la sesión no se comparte.

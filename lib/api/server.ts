@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { BACKEND_URL } from "@/lib/backend";
 import { forwardedHeaders } from "@/lib/api/forwarded";
 import type { ApiResult } from "@/lib/api/types";
-import { ROLE_COOKIE, SESSION_COOKIE } from "@/lib/cookie-names";
+import { SESSION_COOKIE, clearSessionCookies } from "@/lib/cookie-names";
 
 /**
  * Tiempo máximo de espera al backend (OWASP A10): si se cuelga, la acción responde con un error
@@ -43,10 +43,7 @@ export async function backend<T>(
 
   const payload = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401) {
-      cookieStore.delete(SESSION_COOKIE);
-      cookieStore.delete(ROLE_COOKIE);
-    }
+    if (res.status === 401) clearSessionCookies(cookieStore);
     return { ok: false, status: res.status, error: payload?.msg ?? `Error ${res.status} del servidor` };
   }
   return { ok: true, data: payload?.data as T, msg: payload?.msg ?? "", meta: payload?.meta };
