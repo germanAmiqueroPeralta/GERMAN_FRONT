@@ -1,7 +1,6 @@
 import {
   Baby,
   BarChart3,
-  ClipboardCheck,
   ListChecks,
   Contact,
   FileWarning,
@@ -89,7 +88,6 @@ const adminNav: NavEntry[] = [
       { label: "Seguimiento", icon: Search, view: { name: "search" } },
       { label: "Paquetes", icon: LayoutGrid, view: { name: "packages" } },
       { label: "Prestaciones", icon: ListChecks, view: { name: "services" } },
-      { label: "Controles", icon: ClipboardCheck, view: { name: "controls" } },
       { label: "Reclamos", icon: FileWarning, view: { name: "claims" } },
     ],
   },
@@ -106,12 +104,15 @@ const adminNav: NavEntry[] = [
   },
 ];
 
-/** Menú del coordinador (personal de salud): padres, niños, controles y reclamos. */
+/**
+ * Menú del coordinador (personal de salud): padres, niños y reclamos. Los controles CRED de un niño
+ * se registran desde Niños → «Registrados en SICNA» → Controles (antes había además un menú
+ * «Controles» que llevaba a la misma pantalla; se quitó por duplicado).
+ */
 const staffNav: NavEntry[] = [
   { label: "Seguimiento", icon: Search, view: { name: "search" } },
   { label: "Padres", icon: Contact, view: { name: "guardians" } },
   { label: "Niños", icon: Baby, view: { name: "children" } },
-  { label: "Controles", icon: ClipboardCheck, view: { name: "controls" } },
   { label: "Paquetes", icon: LayoutGrid, view: { name: "packages" } },
   { label: "Reclamos", icon: FileWarning, view: { name: "claims" } },
 ];
