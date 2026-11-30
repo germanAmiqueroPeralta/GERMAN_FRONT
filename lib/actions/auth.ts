@@ -11,15 +11,9 @@ import {
 } from "@/lib/backend";
 import type { LinkedChild, RegisterInput } from "@/lib/api/types";
 import { isMfaTokenRejected } from "@/lib/api/auth-errors";
-import { DEVICE_COOKIE, ROLE_COOKIE, SESSION_COOKIE } from "@/lib/cookie-names";
+import { DEVICE_COOKIE, ROLE_COOKIE, SESSION_COOKIE, SESSION_COOKIE_BASE, clearSessionCookies } from "@/lib/cookie-names";
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax" as const,
-  path: "/",
-  maxAge: 60 * 60,
-};
+const COOKIE_OPTIONS = { ...SESSION_COOKIE_BASE, maxAge: 60 * 60 };
 
 /** El backend identifica el navegador con esta cookie; dura lo mismo que allá (~400 días). */
 const DEVICE_COOKIE_OPTIONS = { ...COOKIE_OPTIONS, maxAge: 400 * 24 * 60 * 60 };
@@ -130,8 +124,7 @@ export async function logoutAction() {
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
 
-  cookieStore.delete(SESSION_COOKIE);
-  cookieStore.delete(ROLE_COOKIE);
+  clearSessionCookies(cookieStore);
 }
 
 /** Cambia la contraseña propia: el backend pide la actual y cierra las demás sesiones. */

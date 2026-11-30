@@ -10,6 +10,28 @@ export const SESSION_COOKIE = `${prefix}access_token`;
 export const DEVICE_COOKIE = `${prefix}device_token`;
 export const ROLE_COOKIE = `${prefix}session_role`;
 
+/** Atributos con los que se crean las cookies de sesión (y con los que hay que borrarlas). */
+export const SESSION_COOKIE_BASE = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  path: "/",
+};
+
+type CookieWriter = { set: (name: string, value: string, options: Record<string, unknown>) => unknown };
+
+/**
+ * Borra las cookies de sesión y de rol. Se sobrescriben vacías y vencidas con los MISMOS atributos
+ * con que se crearon: el navegador rechaza cualquier Set-Cookie de una cookie `__Host-` sin
+ * `Secure` y `Path=/`, así que un `cookies().delete(nombre)` sin atributos no la borra en producción
+ * (la sesión quedaba en el navegador, ya revocada en el backend, y /login <-> /dashboard entraban en bucle).
+ */
+export function clearSessionCookies(store: CookieWriter) {
+  for (const name of [SESSION_COOKIE, ROLE_COOKIE]) {
+    store.set(name, "", { ...SESSION_COOKIE_BASE, maxAge: 0, expires: new Date(0) });
+  }
+}
+
 /**
  * Al salir, el navegador borra la caché y el almacenamiento del sitio (ASVS V14): quien use
  * después el mismo equipo no ve datos de pacientes en caché. No se incluye "cookies" para
