@@ -149,9 +149,9 @@ export function ChildControlsView({ nav, childId }: { nav: Nav; childId: string 
   const pct = due.length ? Math.round((done / due.length) * 100) : 100;
 
   const back = (
-    <button className={secondaryButtonClass} onClick={() => nav.go({ name: "controls" })}>
+    <button className={secondaryButtonClass} onClick={() => nav.go({ name: "children" })}>
       <ArrowLeft className="size-4" />
-      Volver a controles
+      Volver a niños
     </button>
   );
 
