@@ -1,6 +1,7 @@
 "use server";
 
 import { backend, combine, id, orEmpty } from "@/lib/api/server";
+import { childrenPageQuery } from "@/lib/dashboard/paging";
 import type {
   ApiResult,
   Child,
@@ -30,6 +31,25 @@ export async function loadPeople() {
     backend<Role[]>("/roles").then(orEmpty),
   ]);
   return combine({ guardians, children, links, hisLinks, facilities, regions, users, roles });
+}
+
+/** Una página del padrón de SICNA (búsqueda y filtro resueltos en el backend). */
+export async function loadChildrenPage(page: number, size: number, q: string, facilityId: string) {
+  const res = await backend<Child[]>(`/children${childrenPageQuery(page, size, q, facilityId)}`);
+  if (!res.ok) return res;
+  const meta = res.meta as { total: number; page: number };
+  return { ...res, data: { children: res.data, total: meta.total, page: meta.page } };
+}
+
+/** Lo que acompaña al padrón paginado: sin la lista completa de niños. */
+export async function loadChildrenSupport() {
+  const [guardians, links, facilities, regions] = await Promise.all([
+    backend<Guardian[]>("/guardians"),
+    backend<ChildGuardian[]>("/child-guardians"),
+    backend<HealthFacility[]>("/health-facilities"),
+    backend<Region[]>("/regions"),
+  ]);
+  return combine({ guardians, links, facilities, regions });
 }
 
 /* ───────────── Padres ───────────── */

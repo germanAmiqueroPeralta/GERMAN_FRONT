@@ -19,8 +19,8 @@ import { addDays, ageDays, formatAge, formatDate, todayISO } from "@/lib/sisnat/
 import { EmptyRow, FilterBar, GroupRow, PageTitle, PersonCell, Progress, StatusBadge, Table, Td, Tr, groupBy, toneFor } from "@/components/dashboard/shared";
 import { RowActions } from "@/components/dashboard/row-actions";
 import { TextField, labelClass, submitWith, textareaClass } from "@/components/dashboard/forms";
-import { LoadState, Pagination, SearchField, SelectField, matches, optional, required, usePage } from "@/components/dashboard/admin/common";
-import { usePeople } from "@/components/dashboard/admin/guardian-views";
+import { LoadState, Pagination, SearchField, SelectField, optional, required } from "@/components/dashboard/admin/common";
+import { useChildrenPage } from "@/components/dashboard/admin/children-page";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { Modal } from "@/components/ui/modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
@@ -29,16 +29,10 @@ import { DateField } from "@/components/ui/date-field";
 /* ───────────── Elegir niño ───────────── */
 
 export function ControlsView({ nav }: { nav: Nav }) {
-  const { data, loading, error, reload } = usePeople();
-  const [q, setQ] = useState("");
-  const [facilityFilter, setFacilityFilter] = useState("");
+  const { data, loading, error, reload, text, setText, filtered, facilityId, setFacilityId, pager } = useChildrenPage();
 
   const facilityById = useMemo(() => new Map(data?.facilities.map((f) => [f.id, f]) ?? []), [data]);
-  const rows = (data?.children ?? [])
-    .filter((c) => !facilityFilter || c.health_facility_id === facilityFilter)
-    .filter((c) => matches(q, childName(c), c.dni, c.padron_code, c.mother_name))
-    .sort((a, b) => a.last_names.localeCompare(b.last_names));
-  const { items, pager } = usePage(rows, `${q}|${facilityFilter}`);
+  const items = data?.children ?? [];
 
   return (
     <>
@@ -49,10 +43,10 @@ export function ControlsView({ nav }: { nav: Nav }) {
       />
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
         <FilterBar>
-          <SearchField value={q} onChange={setQ} placeholder="Nombre, DNI, padrón o nombre de la madre" />
+          <SearchField value={text} onChange={setText} placeholder="Nombre, DNI, padrón o nombre de la madre" />
           <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
             Establecimiento
-            <select className={inputClass} value={facilityFilter} onChange={(e) => setFacilityFilter(e.target.value)}>
+            <select className={inputClass} value={facilityId} onChange={(e) => setFacilityId(e.target.value)}>
               <option value="">Todos</option>
               {data?.facilities.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -61,10 +55,10 @@ export function ControlsView({ nav }: { nav: Nav }) {
               ))}
             </select>
           </label>
-          <p className="ml-auto self-center text-sm text-muted-foreground">{rows.length} niños</p>
+          <p className="ml-auto self-center text-sm text-muted-foreground">{pager.total} niños</p>
         </FilterBar>
         <Table head={["Niño", "Edad", "Establecimiento", "Condición", ""]} minWidth={800}>
-          {rows.length ? (
+          {items.length ? (
             items.map((c) => (
               <Tr key={c.id}>
                 <Td>
@@ -89,7 +83,7 @@ export function ControlsView({ nav }: { nav: Nav }) {
             ))
           ) : (
             <EmptyRow colSpan={5}>
-              {q || facilityFilter ? "No hay niños para esta búsqueda." : "Aún no hay niños. Regístralos desde la ficha de su padre."}
+              {filtered ? "No hay niños para esta búsqueda." : "Aún no hay niños. Regístralos desde la ficha de su padre."}
             </EmptyRow>
           )}
         </Table>

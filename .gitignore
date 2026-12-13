@@ -43,3 +43,8 @@ next-env.d.ts
 
 # Reportes de pruebas
 reporte-pruebas.xml
+
+# Pruebas E2E (Playwright)
+/test-results/
+/test-results-uploads/
+/playwright-report/

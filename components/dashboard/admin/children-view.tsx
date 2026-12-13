@@ -9,11 +9,11 @@ import { inputClass, secondaryButtonClass } from "@/lib/dashboard/cred";
 import { ageDays, formatAge, formatDate } from "@/lib/sisnat/dates";
 import { EmptyRow, FilterBar, PageTitle, PersonCell, StatusBadge, Table, Td, Tr } from "@/components/dashboard/shared";
 import { RowActions } from "@/components/dashboard/row-actions";
-import { LoadState, Pagination, SearchField, matches, usePage } from "@/components/dashboard/admin/common";
+import { LoadState, Pagination, SearchField } from "@/components/dashboard/admin/common";
+import { useChildrenPage } from "@/components/dashboard/admin/children-page";
 import { ChildFormModal } from "@/components/dashboard/admin/child-form-modal";
 import { HisChildrenList } from "@/components/dashboard/admin/his-population-view";
 import { TabButton, Tabs } from "@/components/dashboard/admin/his-shared";
-import { usePeople } from "@/components/dashboard/admin/guardian-views";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import type { Nav } from "@/components/dashboard/views/packages-view";
 
@@ -54,10 +54,8 @@ undefined
 
 
 function SicnaChildrenList({ nav }: { nav: Nav }) {
-  const { data, loading, error, reload } = usePeople();
+  const { data, loading, error, reload, text, setText, filtered, facilityId, setFacilityId, pager } = useChildrenPage();
   const run = useBackendAction();
-  const [q, setQ] = useState("");
-  const [facilityFilter, setFacilityFilter] = useState("");
   const [edit, setEdit] = useState<Child | null>(null);
   const [remove, setRemove] = useState<Child | null>(null);
 
@@ -67,27 +65,22 @@ function SicnaChildrenList({ nav }: { nav: Nav }) {
   const rows = useMemo(() => {
     if (!data) return [];
     const guardians = new Map(data.guardians.map((g) => [g.id, g]));
-    return data.children
-      .filter((c) => !facilityFilter || c.health_facility_id === facilityFilter)
-      .filter((c) => matches(q, childName(c), c.dni, c.padron_code, c.mother_name))
-      .map((c) => ({
-        child: c,
-        parents: data.links
-          .filter((l) => l.child_id === c.id && guardians.has(l.guardian_id))
-          .map((l) => ({ guardian: guardians.get(l.guardian_id)!, relationship: l.relationship })),
-      }))
-      .sort((a, b) => a.child.last_names.localeCompare(b.child.last_names));
-  }, [data, q, facilityFilter]);
-  const { items, pager } = usePage(rows, `${q}|${facilityFilter}`);
+    return data.children.map((c) => ({
+      child: c,
+      parents: data.links
+        .filter((l) => l.child_id === c.id && guardians.has(l.guardian_id))
+        .map((l) => ({ guardian: guardians.get(l.guardian_id)!, relationship: l.relationship })),
+    }));
+  }, [data]);
 
   return (
     <>
       <LoadState loading={loading && !data} error={error} onRetry={reload}>
         <FilterBar>
-          <SearchField value={q} onChange={setQ} placeholder="Nombre, DNI, padrón o nombre de la madre" />
+          <SearchField value={text} onChange={setText} placeholder="Nombre, DNI, padrón o nombre de la madre" />
           <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
             Establecimiento
-            <select className={inputClass} value={facilityFilter} onChange={(e) => setFacilityFilter(e.target.value)}>
+            <select className={inputClass} value={facilityId} onChange={(e) => setFacilityId(e.target.value)}>
               <option value="">Todos</option>
               {data?.facilities.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -96,7 +89,7 @@ function SicnaChildrenList({ nav }: { nav: Nav }) {
               ))}
             </select>
           </label>
-          <p className="ml-auto self-center text-sm text-muted-foreground">{rows.length} niños</p>
+          <p className="ml-auto self-center text-sm text-muted-foreground">{pager.total} niños</p>
         </FilterBar>
         {rows.some((r) => !r.parents.length) && (
           <p className="mb-4 flex gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -106,7 +99,7 @@ function SicnaChildrenList({ nav }: { nav: Nav }) {
         )}
         <Table head={["Niño", "Nacimiento", "DNI", "Establecimiento", "Condición", "Padres", ""]} minWidth={1000}>
           {rows.length ? (
-            items.map(({ child: c, parents }) => {
+            rows.map(({ child: c, parents }) => {
               const facility = facilityById.get(c.health_facility_id);
               return (
                 <Tr key={c.id}>
@@ -164,7 +157,7 @@ function SicnaChildrenList({ nav }: { nav: Nav }) {
             })
           ) : (
             <EmptyRow colSpan={7}>
-              {q || facilityFilter ? "No hay niños para esta búsqueda." : "Aún no hay niños. Regístralos desde la ficha de su padre."}
+              {filtered ? "No hay niños para esta búsqueda." : "Aún no hay niños. Regístralos desde la ficha de su padre."}
             </EmptyRow>
           )}
         </Table>

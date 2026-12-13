@@ -13,3 +13,8 @@ next-env.d.ts
 Dockerfile
 .dockerignore
 tests
+e2e
+playwright.config.ts
+test-results
+test-results-uploads
+playwright-report

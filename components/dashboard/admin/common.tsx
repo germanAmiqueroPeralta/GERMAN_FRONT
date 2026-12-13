@@ -123,7 +123,7 @@ export const matches = (q: string, ...values: (string | null | undefined)[]) =>
 
 /* ───────────── Paginado ───────────── */
 
-const PAGE_SIZES = [10, 25, 50];
+export const PAGE_SIZES = [10, 25, 50];
 
 export type Pager = {
   page: number;
